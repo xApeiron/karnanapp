@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowLeft, QrCode, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Check, Copy, QrCode, ShieldCheck } from 'lucide-react';
 import type {
   ClientQrPayload,
   DocumentType,
@@ -31,6 +31,7 @@ export function ClientIntakeQrPage() {
   });
   const [acceptedImageRights, setAcceptedImageRights] = useState(true);
   const [qrValue, setQrValue] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
   const [error, setError] = useState('');
 
   const age = calculateAge(birthDate);
@@ -67,32 +68,62 @@ export function ClientIntakeQrPage() {
   };
 
   if (qrValue) {
+    const handleCopyQrLink = async () => {
+      try {
+        await navigator.clipboard.writeText(qrValue);
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2500);
+      } catch {
+        // Ignore clipboard errors
+      }
+    };
+
     return (
       <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center space-y-5 p-6 text-center">
         <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
           <ShieldCheck className="h-4 w-4" />
-          100% Privado · Sin enviar datos a internet
+          100% Privado · Sin guardar datos en servidores
         </div>
 
         <h1 className="text-xl font-bold text-zinc-100">
           ¡Listo, {fullName.split(' ')[0]}!
         </h1>
         <p className="text-xs text-zinc-400">
-          Muestra este código QR en tu pantalla a la tatuadora para que cargue tu ficha y pases a firmar el consentimiento.
+          Muestra este código QR a la tatuadora (puede escanearlo desde el botón <strong>"Escanear QR cliente"</strong> de su app o directamente con la cámara del móvil).
         </p>
 
         <div className="rounded-3xl bg-white p-5 shadow-2xl">
-          <QRCodeSVG value={qrValue} size={250} level="M" />
+          <QRCodeSVG value={qrValue} size={250} level="L" />
         </div>
 
-        <button
-          type="button"
-          onClick={() => setQrValue('')}
-          className="inline-flex items-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-300"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Editar algún dato
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyQrLink()}
+            className="inline-flex items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="h-4 w-4 text-emerald-400" />
+                Enlace copiado
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" />
+                Copiar enlace para enviar por WhatsApp
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQrValue('')}
+            className="inline-flex items-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-300"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Editar algún dato
+          </button>
+        </div>
       </div>
     );
   }

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowLeft,
@@ -50,6 +50,7 @@ import { HealthFormSection } from '../components/HealthFormSection';
 import { SignaturePad } from '../components/SignaturePad';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { PinUnlockModal } from '../components/PinUnlockModal';
+import { decodeClientQrPayload } from '../lib/qrPayload';
 
 const BODY_AREA_CHIPS = [
   'Antebrazo',
@@ -71,6 +72,7 @@ const PAYMENT_METHODS: PaymentMethod[] = [
 ];
 
 export function NewSessionPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const settings = useLiveQuery(() => db.settings.get('main'), []);
   const clients = useLiveQuery(() => db.clients.orderBy('fullName').toArray(), []);
   const materials = useLiveQuery(
@@ -79,6 +81,7 @@ export function NewSessionPage() {
   );
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [qrLoadedNotice, setQrLoadedNotice] = useState('');
   const [showScanner, setShowScanner] = useState(false);
   const [showClientSearch, setShowClientSearch] = useState(false);
   const [clientQuery, setClientQuery] = useState('');
@@ -169,7 +172,25 @@ export function NewSessionPage() {
     setHealth(payload.ha);
     setAcceptedImageRights(payload.im);
     setShowScanner(false);
+    setQrLoadedNotice(`Ficha de ${payload.fn} cargada desde el código QR.`);
   };
+
+  useEffect(() => {
+    const qrParam = searchParams.get('qr');
+    if (!qrParam) return;
+    try {
+      const payload = decodeClientQrPayload(`qr=${qrParam}`);
+      handleQrDetected(payload);
+      setError('');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo leer el código QR.'
+      );
+    } finally {
+      setSearchParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const goToClientSignatureStep = () => {
     if (!fullName.trim() || !documentNumber.trim() || !birthDate || !fiscalAddress.trim()) {
@@ -338,7 +359,13 @@ export function NewSessionPage() {
             </button>
           </div>
 
-          {error && (
+          {qrLoadedNotice && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs font-semibold text-emerald-300">
+          ✓ {qrLoadedNotice}
+        </div>
+      )}
+
+      {error && (
             <div className="rounded-2xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs font-medium text-rose-300">
               {error}
             </div>
@@ -591,6 +618,12 @@ export function NewSessionPage() {
           3. Agujas y Factura
         </span>
       </div>
+
+      {qrLoadedNotice && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs font-semibold text-emerald-300">
+          ✓ {qrLoadedNotice}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-2xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs font-medium text-rose-300">
