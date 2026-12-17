@@ -6,6 +6,7 @@ import {
   ArchiveRestore,
   CopyPlus,
   Droplets,
+  Pencil,
   Plus,
   Syringe,
   Trash2,
@@ -26,6 +27,7 @@ export function MaterialsPage() {
   const [activeTab, setActiveTab] = useState<MaterialCategory>('needle');
   const [showArchived, setShowArchived] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [category, setCategory] = useState<MaterialCategory>('needle');
   const [brand, setBrand] = useState('');
@@ -46,6 +48,7 @@ export function MaterialsPage() {
   );
 
   const openNewForm = (cat: MaterialCategory) => {
+    setEditingId(null);
     setCategory(cat);
     setBrand('');
     setModelOrColor('');
@@ -56,7 +59,21 @@ export function MaterialsPage() {
     setShowForm(true);
   };
 
+  const handleEditMaterial = (mat: SanitaryMaterial) => {
+    setEditingId(mat.id);
+    setCategory(mat.category);
+    setBrand(mat.brand);
+    setModelOrColor(mat.modelOrColor);
+    setBatchNumber(mat.batchNumber);
+    setSanitaryRegCode(mat.sanitaryRegCode);
+    setExpiresAt(mat.expiresAt);
+    setError('');
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleDuplicateNewBatch = (mat: SanitaryMaterial) => {
+    setEditingId(null);
     setCategory(mat.category);
     setBrand(mat.brand);
     setModelOrColor(mat.modelOrColor);
@@ -75,19 +92,31 @@ export function MaterialsPage() {
       return;
     }
 
-    const record: SanitaryMaterial = {
-      id: crypto.randomUUID(),
-      category,
-      brand: brand.trim(),
-      modelOrColor: modelOrColor.trim(),
-      batchNumber: batchNumber.trim().toUpperCase(),
-      sanitaryRegCode: sanitaryRegCode.trim(),
-      expiresAt,
-      isActive: true,
-      createdAt: new Date().toISOString(),
-    };
+    if (editingId) {
+      await db.materials.update(editingId, {
+        category,
+        brand: brand.trim(),
+        modelOrColor: modelOrColor.trim(),
+        batchNumber: batchNumber.trim().toUpperCase(),
+        sanitaryRegCode: sanitaryRegCode.trim(),
+        expiresAt,
+      });
+    } else {
+      const record: SanitaryMaterial = {
+        id: crypto.randomUUID(),
+        category,
+        brand: brand.trim(),
+        modelOrColor: modelOrColor.trim(),
+        batchNumber: batchNumber.trim().toUpperCase(),
+        sanitaryRegCode: sanitaryRegCode.trim(),
+        expiresAt,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      await db.materials.add(record);
+    }
 
-    await db.materials.add(record);
+    setEditingId(null);
     setActiveTab(category);
     setShowForm(false);
   };
@@ -96,22 +125,23 @@ export function MaterialsPage() {
     await db.materials.update(mat.id, { isActive: !mat.isActive });
   };
 
-  const handleDeleteUnused = async (mat: SanitaryMaterial) => {
+  const handleDeleteMaterial = async (mat: SanitaryMaterial) => {
     const usedCount = await db.sessionMaterials
       .where('materialId')
       .equals(mat.id)
       .count();
 
-    if (usedCount > 0) {
-      window.alert(
-        `Este lote ya se usó en ${usedCount} sesión(es). Por trazabilidad sanitaria se archivará como "Agotado" en lugar de borrarse.`
-      );
-      await db.materials.update(mat.id, { isActive: false });
-      return;
-    }
+    const message =
+      usedCount > 0
+        ? `¿Eliminar "${mat.brand} ${mat.modelOrColor}" (Lote ${mat.batchNumber}) de tu lista de Material? (Las ${usedCount} sesiones ya cerradas conservarán su registro sanitario intacto).`
+        : `¿Eliminar el lote ${mat.batchNumber} (${mat.brand} ${mat.modelOrColor})?`;
 
-    if (window.confirm(`¿Eliminar el lote ${mat.batchNumber} (${mat.brand} ${mat.modelOrColor})?`)) {
+    if (window.confirm(message)) {
       await db.materials.delete(mat.id);
+      if (editingId === mat.id) {
+        setEditingId(null);
+        setShowForm(false);
+      }
     }
   };
 
@@ -142,11 +172,14 @@ export function MaterialsPage() {
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-amber-300">
-              Registrar nuevo lote sanitario
+              {editingId ? 'Editar lote sanitario' : 'Registrar nuevo lote sanitario'}
             </h3>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                setEditingId(null);
+                setShowForm(false);
+              }}
               className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
             >
               <X className="h-4 w-4" />
@@ -282,7 +315,7 @@ export function MaterialsPage() {
             type="submit"
             className="w-full rounded-2xl bg-amber-500 py-3 text-xs font-bold text-zinc-950 active:scale-[0.99]"
           >
-            Guardar lote en inventario
+            {editingId ? 'Guardar cambios del lote' : 'Guardar lote en inventario'}
           </button>
         </form>
       )}
@@ -404,6 +437,15 @@ export function MaterialsPage() {
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/80 pt-2.5">
                   <button
                     type="button"
+                    onClick={() => handleEditMaterial(mat)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800/80 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 active:scale-95"
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-sky-400" />
+                    Editar
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleDuplicateNewBatch(mat)}
                     className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800/80 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 active:scale-95"
                   >
@@ -419,7 +461,7 @@ export function MaterialsPage() {
                     {mat.isActive ? (
                       <>
                         <Archive className="h-3.5 w-3.5" />
-                        Marcar agotado
+                        Agotado
                       </>
                     ) : (
                       <>
@@ -431,11 +473,11 @@ export function MaterialsPage() {
 
                   <button
                     type="button"
-                    onClick={() => void handleDeleteUnused(mat)}
-                    className="inline-flex items-center rounded-xl border border-zinc-800 p-1.5 text-zinc-500 hover:text-rose-400"
-                    title="Eliminar si no se ha usado"
+                    onClick={() => void handleDeleteMaterial(mat)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 active:scale-95"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
+                    Borrar
                   </button>
                 </div>
               </div>
