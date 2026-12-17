@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  ArrowLeft,
   CheckCircle2,
   CloudUpload,
   FileText,
@@ -146,11 +148,20 @@ export function SettingsPage() {
 
   return (
     <form onSubmit={handleSave} className="space-y-5 pb-8">
-      <div>
-        <h2 className="text-xl font-bold text-zinc-100">Ajustes del Estudio</h2>
-        <p className="text-xs text-zinc-400">
-          Todo se guarda localmente en este iPhone. Configura tus datos fiscales y copias en iCloud.
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-zinc-100">Ajustes del Estudio</h2>
+          <p className="text-xs text-zinc-400">
+            Todo se guarda localmente en este dispositivo. Configura tus datos fiscales y copias en iCloud.
+          </p>
+        </div>
+        <Link
+          to="/"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-amber-400" />
+          Inicio
+        </Link>
       </div>
 
       {savedBanner && (
