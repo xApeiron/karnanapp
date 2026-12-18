@@ -13,20 +13,29 @@ import { encodeClientQrPayload } from '../lib/qrPayload';
 import { HealthFormSection } from '../components/HealthFormSection';
 
 export function ClientIntakeQrPage() {
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [documentType, setDocumentType] = useState<DocumentType>('DNI');
   const [documentNumber, setDocumentNumber] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [fiscalAddress, setFiscalAddress] = useState('');
+  const [city, setCity] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [health, setHealth] = useState<HealthQuestionnaire>(
     EMPTY_HEALTH_QUESTIONNAIRE
   );
   const [guardian, setGuardian] = useState<GuardianData>({
+    firstName: '',
+    lastName: '',
     fullName: '',
+    birthDate: '',
     documentType: 'DNI',
     documentNumber: '',
+    address: '',
+    city: '',
+    phone: '',
+    email: '',
     relationship: 'Madre',
   });
   const [acceptedImageRights, setAcceptedImageRights] = useState(true);
@@ -39,25 +48,49 @@ export function ClientIntakeQrPage() {
 
   const handleGenerateQr = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !documentNumber.trim() || !birthDate || !fiscalAddress.trim()) {
-      setError('Por favor, rellena nombre completo, documento, fecha de nacimiento y dirección.');
+    const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+    if (
+      !firstName.trim() ||
+      !lastName.trim() ||
+      !documentNumber.trim() ||
+      !birthDate ||
+      !fiscalAddress.trim()
+    ) {
+      setError(
+        'Por favor, rellena nombre, apellidos, DNI, fecha de nacimiento y dirección.'
+      );
       return;
     }
-    if (isMinor && (!guardian.fullName.trim() || !guardian.documentNumber.trim())) {
-      setError('Al ser menor de 18 años, indica también los datos del padre, madre o tutor/a legal.');
+
+    const guardianFullName =
+      `${guardian.firstName?.trim() || ''} ${guardian.lastName?.trim() || ''}`.trim() ||
+      guardian.fullName.trim();
+
+    if (isMinor && (!guardianFullName || !guardian.documentNumber.trim())) {
+      setError(
+        'Al ser menor de 18 años, indica también los datos del representante legal.'
+      );
       return;
     }
 
     const payload: ClientQrPayload = {
-      v: 1,
-      fn: fullName.trim(),
+      v: 2,
+      f1: firstName.trim(),
+      f2: lastName.trim(),
+      fn: fullName,
       dt: documentType,
       dn: documentNumber.trim().toUpperCase(),
       bd: birthDate,
       ad: fiscalAddress.trim(),
+      ct: city.trim(),
       ph: phone.trim(),
       em: email.trim(),
-      gd: isMinor ? guardian : undefined,
+      gd: isMinor
+        ? {
+            ...guardian,
+            fullName: guardianFullName,
+          }
+        : undefined,
       ha: health,
       im: acceptedImageRights,
     };
@@ -86,10 +119,10 @@ export function ClientIntakeQrPage() {
         </div>
 
         <h1 className="text-xl font-bold text-zinc-100">
-          ¡Listo, {fullName.split(' ')[0]}!
+          ¡Listo, {firstName}!
         </h1>
         <p className="text-xs text-zinc-400">
-          Muestra este código QR a la tatuadora (puede escanearlo desde el botón <strong>"Escanear QR cliente"</strong> de su app o directamente con la cámara del móvil).
+          Muestra este código QR en tu pantalla a la tatuadora para cargar tu consentimiento oficial.
         </p>
 
         <div className="rounded-3xl bg-white p-5 shadow-2xl">
@@ -136,13 +169,13 @@ export function ClientIntakeQrPage() {
       <div className="space-y-1">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
           <ShieldCheck className="h-3.5 w-3.5" />
-          Formulario Previo de Consentimiento
+          Karnana Tattoo · Decreto 71/2017 BOJA
         </span>
         <h1 className="text-xl font-bold text-zinc-100">
-          Ficha de Cliente y Salud
+          Consentimiento para Técnicas de Tattoo
         </h1>
         <p className="text-xs text-zinc-400">
-          Tus datos no se suben a ningún servidor: al terminar se generará un código QR en tu pantalla para la tatuadora.
+          Rellena tus datos e historial médico. Al terminar se generará un código QR en tu pantalla.
         </p>
       </div>
 
@@ -153,20 +186,37 @@ export function ClientIntakeQrPage() {
       )}
 
       <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/80 p-4">
-        <h2 className="text-sm font-bold text-zinc-100">1. Datos Personales</h2>
+        <h2 className="text-sm font-bold text-zinc-100">
+          1. Datos Identificativos de la Persona Usuaria
+        </h2>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-400">
-            Nombre y apellidos *
-          </label>
-          <input
-            type="text"
-            required
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="Nombre y dos apellidos"
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
-          />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Nombre *
+            </label>
+            <input
+              type="text"
+              required
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder="Nombre"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Apellidos *
+            </label>
+            <input
+              type="text"
+              required
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              placeholder="Dos apellidos"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -186,7 +236,7 @@ export function ClientIntakeQrPage() {
           </div>
           <div className="col-span-2">
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Número de documento *
+              DNI / Documento *
             </label>
             <input
               type="text"
@@ -215,21 +265,32 @@ export function ClientIntakeQrPage() {
         {isMinor && (
           <div className="space-y-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3">
             <p className="text-xs font-bold text-amber-300">
-              Menor de 18 años ({age} años) — Datos del Tutor/a Legal
+              Datos Identificativos del Representante Legal (autorización a menores — {age} años)
             </p>
-            <input
-              type="text"
-              placeholder="Nombre completo del padre/madre/tutor *"
-              value={guardian.fullName}
-              onChange={(e) =>
-                setGuardian({ ...guardian, fullName: e.target.value })
-              }
-              className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-            />
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
-                placeholder="DNI/NIE del tutor *"
+                placeholder="Nombre representante *"
+                value={guardian.firstName ?? ''}
+                onChange={(e) =>
+                  setGuardian({ ...guardian, firstName: e.target.value })
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+              />
+              <input
+                type="text"
+                placeholder="Apellidos representante *"
+                value={guardian.lastName ?? ''}
+                onChange={(e) =>
+                  setGuardian({ ...guardian, lastName: e.target.value })
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                placeholder="DNI representante *"
                 value={guardian.documentNumber}
                 onChange={(e) =>
                   setGuardian({
@@ -254,21 +315,84 @@ export function ClientIntakeQrPage() {
                 <option value="Tutor/a legal">Tutor/a legal</option>
               </select>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10px] text-zinc-400">
+                  Fecha nac. representante
+                </label>
+                <input
+                  type="date"
+                  value={guardian.birthDate ?? ''}
+                  onChange={(e) =>
+                    setGuardian({ ...guardian, birthDate: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] text-zinc-400">
+                  Teléfono representante
+                </label>
+                <input
+                  type="tel"
+                  placeholder="Teléfono"
+                  value={guardian.phone ?? ''}
+                  onChange={(e) =>
+                    setGuardian({ ...guardian, phone: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-zinc-100"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                placeholder="Dirección representante"
+                value={guardian.address ?? ''}
+                onChange={(e) =>
+                  setGuardian({ ...guardian, address: e.target.value })
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+              />
+              <input
+                type="text"
+                placeholder="Población"
+                value={guardian.city ?? ''}
+                onChange={(e) =>
+                  setGuardian({ ...guardian, city: e.target.value })
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+              />
+            </div>
           </div>
         )}
 
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-400">
-            Dirección completa (para tu factura) *
-          </label>
-          <input
-            type="text"
-            required
-            value={fiscalAddress}
-            onChange={(e) => setFiscalAddress(e.target.value)}
-            placeholder="Calle, número, CP y ciudad"
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
-          />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Dirección *
+            </label>
+            <input
+              type="text"
+              required
+              value={fiscalAddress}
+              onChange={(e) => setFiscalAddress(e.target.value)}
+              placeholder="Calle, número, piso..."
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Población
+            </label>
+            <input
+              type="text"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="Ej. Chipiona"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -286,7 +410,7 @@ export function ClientIntakeQrPage() {
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Email
+              Correo electrónico
             </label>
             <input
               type="email"
@@ -301,7 +425,7 @@ export function ClientIntakeQrPage() {
 
       <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/80 p-4">
         <h2 className="text-sm font-bold text-zinc-100">
-          2. Cuestionario Sanitario
+          2. Antes de realizar el tatuaje, danos detalle de tu Historial Médico
         </h2>
         <HealthFormSection value={health} onChange={setHealth} />
       </section>
@@ -314,7 +438,7 @@ export function ClientIntakeQrPage() {
           className="mt-0.5 h-5 w-5 accent-amber-500"
         />
         <span className="text-xs text-zinc-300">
-          Autorizo (opcional) que se puedan tomar fotos/vídeo del tatuaje para redes sociales y portfolio del estudio.
+          Autorizo (opcional) que se puedan tomar fotos/vídeo del tatuaje para redes sociales y portfolio de Karnana Tattoo.
         </span>
       </label>
 

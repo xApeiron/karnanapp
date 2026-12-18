@@ -1,18 +1,15 @@
 import JSZip from 'jszip';
-import type {
-  Invoice,
-  SessionMaterialUsage,
-  StudioSettings,
-} from '../types/models';
+import type { Invoice, StudioSettings } from '../types/models';
 import { formatDateEs } from './crypto';
 import { shareOrDownloadBlob } from './backup';
 import {
   generateInvoicePdf,
   generateSanitaryBookPdf,
+  type TraceabilityRow,
 } from './pdfGenerator';
 
 function escapeCsvCell(val: string | number | undefined | null): string {
-  const str = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+  const str = String(val ?? '').replace(/\r?\n/g, ' | ').trim();
   if (str.includes(';') || str.includes('"')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -54,7 +51,9 @@ export function buildInvoicesCsv(invoices: Invoice[]): string {
       inv.clientSnapshot.fullName,
       inv.clientSnapshot.documentType,
       inv.clientSnapshot.documentNumber,
-      inv.clientSnapshot.fiscalAddress,
+      [inv.clientSnapshot.fiscalAddress, inv.clientSnapshot.city]
+        .filter(Boolean)
+        .join(', '),
       inv.concept,
       formatDecimalEs(inv.baseAmount),
       formatDecimalEs(inv.vatRate),
@@ -70,7 +69,6 @@ export function buildInvoicesCsv(invoices: Invoice[]): string {
       .join(';')
   );
 
-  // Prepend UTF-8 BOM so Spanish Microsoft Excel reads accents and € cleanly
   return `\uFEFF${[headers.join(';'), ...rows].join('\r\n')}`;
 }
 
@@ -103,64 +101,78 @@ export async function exportGestoriaZip(
 }
 
 export async function exportSanitaryRegistryCsv(
-  entries: SessionMaterialUsage[],
+  rows: TraceabilityRow[],
   fromDate: string,
   toDate: string
 ): Promise<void> {
   const headers = [
     'Fecha',
-    'Cliente',
-    'Documento',
-    'Zona_Tatuada',
-    'Categoria',
-    'Marca',
-    'Calibre_O_Color',
-    'Numero_Lote',
-    'Fecha_Caducidad',
-    'Registro_Sanitario_REACH',
+    'Nombre_y_Apellido_Usuaria',
+    'Telefono_Usuaria',
+    'Documento_Usuaria',
+    'Actividad_TATUAJE',
+    'Nombre_del_Aplicador',
+    'Marca_Lote_y_Color_del_Pigmento',
+    'Agujas_Denominacion_Comercial_y_Lote',
   ];
 
-  const rows = entries.map((e) =>
-    [
-      formatDateEs(e.dateOnly),
-      e.clientFullName,
-      e.clientDocument,
-      e.bodyArea,
-      e.snapshotCategory === 'needle' ? 'Aguja / Cartucho' : 'Tinta / Pigmento',
-      e.snapshotBrand,
-      e.snapshotModelOrColor,
-      e.snapshotBatchNumber,
-      formatDateEs(e.snapshotExpiresAt),
-      e.snapshotSanitaryRegCode || '',
+  const csvRows = rows.map((r) => {
+    const inksStr = r.inks
+      .map(
+        (i) =>
+          `${i.snapshotBrand} ${i.snapshotModelOrColor} Lot ${
+            i.snapshotBatchNumber
+          } (Cad ${formatDateEs(i.snapshotExpiresAt)})`
+      )
+      .join(' / ');
+
+    const needlesStr = r.needles
+      .map(
+        (n) =>
+          `${n.snapshotBrand} ${n.snapshotModelOrColor} Cad ${formatDateEs(
+            n.snapshotExpiresAt
+          )} Lot ${n.snapshotBatchNumber}`
+      )
+      .join(' / ');
+
+    return [
+      formatDateEs(r.dateOnly),
+      r.clientFullName,
+      r.clientPhone,
+      r.clientDocument,
+      'X',
+      r.applicatorName,
+      inksStr || '-',
+      needlesStr || '-',
     ]
       .map(escapeCsvCell)
-      .join(';')
-  );
+      .join(';');
+  });
 
-  const csv = `\uFEFF${[headers.join(';'), ...rows].join('\r\n')}`;
+  const csv = `\uFEFF${[headers.join(';'), ...csvRows].join('\r\n')}`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   await shareOrDownloadBlob(
     blob,
-    `libro-sanitario-${fromDate}-a-${toDate}.csv`,
-    'Libro Registro Sanitario (CSV)'
+    `10-trazabilidad-${fromDate}-a-${toDate}.csv`,
+    '10. Trazabilidad (CSV)'
   );
 }
 
 export async function exportSanitaryRegistryPdf(
-  entries: SessionMaterialUsage[],
+  rows: TraceabilityRow[],
   settings: StudioSettings,
   fromDate: string,
   toDate: string
 ): Promise<void> {
   const pdfBlob = await generateSanitaryBookPdf(
-    entries,
+    rows,
     settings,
     fromDate,
     toDate
   );
   await shareOrDownloadBlob(
     pdfBlob,
-    `libro-sanitario-${fromDate}-a-${toDate}.pdf`,
-    'Libro Oficial de Registro Sanitario'
+    `10-trazabilidad-${fromDate}-a-${toDate}.pdf`,
+    '10. Trazabilidad — Documento oficial'
   );
 }

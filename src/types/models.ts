@@ -6,6 +6,15 @@ export type PaymentMethod = 'Efectivo' | 'Bizum' | 'Tarjeta' | 'Transferencia';
 
 export type InvoiceType = 'standard' | 'rectificative';
 
+export interface ApplicatorProfile {
+  id: string;
+  fullName: string;
+  sanitaryAuthNumber: string;
+  address: string;
+  phone: string;
+  signatureDataUrl?: string;
+}
+
 export interface StudioSettings {
   id: 'main';
   studioName: string;
@@ -15,6 +24,8 @@ export interface StudioSettings {
   phone: string;
   email: string;
   sanitaryLicense: string;
+  applicators: ApplicatorProfile[];
+  defaultApplicatorId: string;
   logoDataUrl?: string;
   artistSignatureDataUrl?: string;
   invoiceSeries: string;
@@ -34,11 +45,14 @@ export interface StudioSettings {
 
 export interface Client {
   id: string;
+  firstName?: string;
+  lastName?: string;
   fullName: string;
   documentType: DocumentType;
   documentNumber: string;
   birthDate: string; // YYYY-MM-DD
   fiscalAddress: string;
+  city?: string; // Población (BOJA Decreto 71/2017)
   phone: string;
   email: string;
   notes?: string;
@@ -59,34 +73,48 @@ export interface SanitaryMaterial {
   createdAt: string;
 }
 
+// Historial médico oficial Decreto 71/2017 (13 de junio del BOJA)
 export interface HealthQuestionnaire {
-  allergies: boolean;
+  highBloodPressure: boolean; // Tensión alta
+  highBloodPressureDetail: string;
+  heartProblems: boolean; // Problemas cardíacos
+  heartProblemsDetail: string;
+  epilepsy: boolean; // Epilepsia
+  epilepsyDetail: string;
+  allergies: boolean; // Alergias
   allergiesDetail: string;
-  skinConditions: boolean;
+  vhs: boolean; // VHS / VIH
+  vhsDetail: string;
+  hepatitis: boolean; // Hepatitis
+  hepatitisDetail: string;
+  skinConditions: boolean; // Enfermedades de la piel (indica cuál)
   skinConditionsDetail: string;
-  medicationsOrAnticoagulants: boolean;
-  medicationsDetail: string;
-  chronicOrInfectiousConditions: boolean;
-  conditionsDetail: string;
-  pregnantOrNursing: boolean;
-  alcoholOrDrugsLast24h: boolean;
-  hasEatenRecently: boolean;
   additionalNotes: string;
 }
 
 export interface GuardianData {
+  firstName?: string;
+  lastName?: string;
   fullName: string;
+  birthDate?: string;
   documentType: DocumentType;
   documentNumber: string;
+  address?: string;
+  city?: string;
+  phone?: string;
+  email?: string;
   relationship: 'Padre' | 'Madre' | 'Tutor/a legal';
 }
 
 export interface ClientSnapshot {
+  firstName?: string;
+  lastName?: string;
   fullName: string;
   documentType: DocumentType;
   documentNumber: string;
   birthDate?: string;
   fiscalAddress: string;
+  city?: string;
   phone: string;
   email: string;
 }
@@ -106,6 +134,9 @@ export interface TattooSession {
   clientId: string;
   performedAt: string; // ISO string
   dateOnly: string; // YYYY-MM-DD
+  applicatorId?: string;
+  applicatorName?: string;
+  applicatorAuthNumber?: string;
   clientSnapshot: ClientSnapshot;
   isMinor: boolean;
   guardianData?: GuardianData;
@@ -134,6 +165,8 @@ export interface SessionMaterialUsage {
   materialId: string;
   clientFullName: string;
   clientDocument: string;
+  clientPhone?: string;
+  applicatorName?: string;
   bodyArea: string;
   snapshotCategory: MaterialCategory;
   snapshotBrand: string;
@@ -175,12 +208,15 @@ export interface Invoice {
 }
 
 export interface ClientQrPayload {
-  v: 1;
+  v: 2;
+  f1: string; // firstName
+  f2: string; // lastName
   fn: string; // fullName
   dt: DocumentType;
   dn: string; // documentNumber
   bd: string; // birthDate
   ad: string; // fiscalAddress
+  ct: string; // city (Población)
   ph: string; // phone
   em: string; // email
   gd?: GuardianData;

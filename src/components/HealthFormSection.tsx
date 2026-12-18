@@ -13,7 +13,6 @@ interface YesNoRowProps {
   detailValue?: string;
   detailPlaceholder?: string;
   onDetailChange?: (text: string) => void;
-  invertHighlight?: boolean;
 }
 
 function YesNoRow({
@@ -24,14 +23,11 @@ function YesNoRow({
   detailValue,
   detailPlaceholder,
   onDetailChange,
-  invertHighlight = false,
 }: YesNoRowProps) {
-  const alertActive = invertHighlight ? !checked : checked;
-
   return (
     <div
       className={`space-y-2 rounded-2xl border p-3 transition ${
-        alertActive
+        checked
           ? 'border-amber-500/40 bg-amber-500/10'
           : 'border-zinc-800 bg-zinc-950/60'
       }`}
@@ -46,9 +42,7 @@ function YesNoRow({
             type="button"
             onClick={() => onToggle(false)}
             className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
-              !checked
-                ? 'bg-zinc-700 text-zinc-100'
-                : 'text-zinc-500'
+              !checked ? 'bg-zinc-700 text-zinc-100' : 'text-zinc-500'
             }`}
           >
             No
@@ -57,9 +51,7 @@ function YesNoRow({
             type="button"
             onClick={() => onToggle(true)}
             className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
-              checked
-                ? 'bg-amber-500 text-zinc-950'
-                : 'text-zinc-500'
+              checked ? 'bg-amber-500 text-zinc-950' : 'text-zinc-500'
             }`}
           >
             Sí
@@ -72,7 +64,7 @@ function YesNoRow({
           type="text"
           value={detailValue ?? ''}
           onChange={(e) => onDetailChange(e.target.value)}
-          placeholder={detailPlaceholder || 'Indica cuáles...'}
+          placeholder={detailPlaceholder || 'Detalla aquí...'}
           className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
         />
       )}
@@ -84,8 +76,44 @@ export function HealthFormSection({ value, onChange }: HealthFormSectionProps) {
   return (
     <div className="space-y-2.5">
       <YesNoRow
-        question="¿Tienes alguna alergia conocida?"
-        helper="Látex, níquel/metales, pigmentos, jabones, lidocaína, esparadrapo..."
+        question="Tensión alta"
+        checked={value.highBloodPressure}
+        onToggle={(highBloodPressure) =>
+          onChange({ ...value, highBloodPressure })
+        }
+        detailValue={value.highBloodPressureDetail}
+        detailPlaceholder="Detalle o medicación para la tensión..."
+        onDetailChange={(highBloodPressureDetail) =>
+          onChange({ ...value, highBloodPressureDetail })
+        }
+      />
+
+      <YesNoRow
+        question="Problemas cardíacos"
+        helper="Cardiopatías, marcapasos, anticoagulantes..."
+        checked={value.heartProblems}
+        onToggle={(heartProblems) => onChange({ ...value, heartProblems })}
+        detailValue={value.heartProblemsDetail}
+        detailPlaceholder="Indica detalle o medicación..."
+        onDetailChange={(heartProblemsDetail) =>
+          onChange({ ...value, heartProblemsDetail })
+        }
+      />
+
+      <YesNoRow
+        question="Epilepsia"
+        checked={value.epilepsy}
+        onToggle={(epilepsy) => onChange({ ...value, epilepsy })}
+        detailValue={value.epilepsyDetail}
+        detailPlaceholder="Indica detalle..."
+        onDetailChange={(epilepsyDetail) =>
+          onChange({ ...value, epilepsyDetail })
+        }
+      />
+
+      <YesNoRow
+        question="Alergias"
+        helper="Látex, metales/níquel, pigmentos, anestésicos, jabones..."
         checked={value.allergies}
         onToggle={(allergies) => onChange({ ...value, allergies })}
         detailValue={value.allergiesDetail}
@@ -96,74 +124,40 @@ export function HealthFormSection({ value, onChange }: HealthFormSectionProps) {
       />
 
       <YesNoRow
-        question="¿Tomas medicación actual o anticoagulantes?"
-        helper="Sintrom, aspirina, antibióticos, isotretinoína (Roacután/Dercutane)..."
-        checked={value.medicationsOrAnticoagulants}
-        onToggle={(medicationsOrAnticoagulants) =>
-          onChange({ ...value, medicationsOrAnticoagulants })
-        }
-        detailValue={value.medicationsDetail}
-        detailPlaceholder="Indica qué medicación tomas..."
-        onDetailChange={(medicationsDetail) =>
-          onChange({ ...value, medicationsDetail })
+        question="VHS"
+        checked={value.vhs}
+        onToggle={(vhs) => onChange({ ...value, vhs })}
+        detailValue={value.vhsDetail}
+        detailPlaceholder="Indica detalle..."
+        onDetailChange={(vhsDetail) => onChange({ ...value, vhsDetail })}
+      />
+
+      <YesNoRow
+        question="Hepatitis"
+        checked={value.hepatitis}
+        onToggle={(hepatitis) => onChange({ ...value, hepatitis })}
+        detailValue={value.hepatitisDetail}
+        detailPlaceholder="Indica tipo o detalle..."
+        onDetailChange={(hepatitisDetail) =>
+          onChange({ ...value, hepatitisDetail })
         }
       />
 
       <YesNoRow
-        question="¿Afecciones en la piel o problemas de cicatrización?"
-        helper="Queloides, psoriasis, dermatitis, eczema..."
+        question="Enfermedades de la piel (indica cuál)"
+        helper="Psoriasis, dermatitis, queloides, problemas de cicatrización..."
         checked={value.skinConditions}
         onToggle={(skinConditions) => onChange({ ...value, skinConditions })}
         detailValue={value.skinConditionsDetail}
-        detailPlaceholder="Detalla la afección cutánea..."
+        detailPlaceholder="Indica qué enfermedad o afección de la piel..."
         onDetailChange={(skinConditionsDetail) =>
           onChange({ ...value, skinConditionsDetail })
         }
       />
 
-      <YesNoRow
-        question="¿Alguna enfermedad médica relevante?"
-        helper="Epilepsia, diabetes, cardiopatías, hemofilia, hepatitis, VIH..."
-        checked={value.chronicOrInfectiousConditions}
-        onToggle={(chronicOrInfectiousConditions) =>
-          onChange({ ...value, chronicOrInfectiousConditions })
-        }
-        detailValue={value.conditionsDetail}
-        detailPlaceholder="Indica cuál para tomar precauciones..."
-        onDetailChange={(conditionsDetail) =>
-          onChange({ ...value, conditionsDetail })
-        }
-      />
-
-      <YesNoRow
-        question="¿Estás embarazada o en periodo de lactancia?"
-        checked={value.pregnantOrNursing}
-        onToggle={(pregnantOrNursing) =>
-          onChange({ ...value, pregnantOrNursing })
-        }
-      />
-
-      <YesNoRow
-        question="¿Has consumido alcohol o drogas en las últimas 24 h?"
-        checked={value.alcoholOrDrugsLast24h}
-        onToggle={(alcoholOrDrugsLast24h) =>
-          onChange({ ...value, alcoholOrDrugsLast24h })
-        }
-      />
-
-      <YesNoRow
-        question="¿Has comido en las últimas 3 - 4 horas?"
-        helper="Recomendado para evitar bajadas de tensión o mareos"
-        checked={value.hasEatenRecently}
-        onToggle={(hasEatenRecently) =>
-          onChange({ ...value, hasEatenRecently })
-        }
-        invertHighlight
-      />
-
       <div>
         <label className="mb-1 block text-xs font-medium text-zinc-400">
-          Observaciones médicas adicionales (opcional)
+          Otras observaciones médicas / medicación (opcional)
         </label>
         <input
           type="text"
@@ -171,7 +165,7 @@ export function HealthFormSection({ value, onChange }: HealthFormSectionProps) {
           onChange={(e) =>
             onChange({ ...value, additionalNotes: e.target.value })
           }
-          placeholder="Ej. Suelo marearme con las agujas..."
+          placeholder="Ej. Embarazo, diabetes, medicación actual..."
           className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
         />
       </div>

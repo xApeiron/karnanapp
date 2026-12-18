@@ -11,7 +11,11 @@ import type {
   StudioSettings,
   TattooSession,
 } from '../types/models';
-import { DEFAULT_AFTERCARE_TEMPLATE, DEFAULT_CONSENT_TEMPLATE } from '../lib/templates';
+import {
+  DEFAULT_AFTERCARE_TEMPLATE,
+  DEFAULT_APPLICATORS,
+  DEFAULT_CONSENT_TEMPLATE,
+} from '../lib/templates';
 import {
   calculateInvoiceBreakdown,
   roundCurrency,
@@ -43,7 +47,6 @@ export class TattooStudioDB extends Dexie {
         'id, &fullNumber, sessionId, clientId, issueDate, createdAt, invoiceType, rectifiesInvoiceId',
     });
 
-    // Enforce fiscal immutability on emitted invoices
     this.invoices.hook('deleting', () => {
       if (!allowInvoiceRestoreBypass) {
         throw new Error(
@@ -72,13 +75,15 @@ export function buildDefaultSettings(): StudioSettings {
   const year = new Date().getFullYear();
   return {
     id: 'main',
-    studioName: 'Mi Estudio Tattoo',
-    legalName: '',
+    studioName: 'Karnana Tattoo',
+    legalName: 'Carmen Sánchez Valdés',
     taxId: '',
-    fiscalAddress: '',
-    phone: '',
-    email: '',
-    sanitaryLicense: '',
+    fiscalAddress: 'C/ Trebujena 14b, 11550 Chipiona, Cádiz',
+    phone: '642075144',
+    email: 'karnanatattoo@gmail.com',
+    sanitaryLicense: '4100101822',
+    applicators: DEFAULT_APPLICATORS,
+    defaultApplicatorId: 'carmen',
     invoiceSeries: `F${year}`,
     nextInvoiceNumber: 1,
     rectificativeSeries: `R${year}`,
@@ -95,10 +100,43 @@ export function buildDefaultSettings(): StudioSettings {
 
 export async function ensureStudioSettings(): Promise<StudioSettings> {
   const existing = await db.settings.get('main');
-  if (existing) return existing;
-  const defaults = buildDefaultSettings();
-  await db.settings.put(defaults);
-  return defaults;
+  if (!existing) {
+    const defaults = buildDefaultSettings();
+    await db.settings.put(defaults);
+    return defaults;
+  }
+
+  // Auto-upgrade unconfigured v1 placeholder settings to Karnana Tattoo BOJA defaults
+  let needsSave = false;
+  const patched: StudioSettings = { ...existing };
+
+  if (!patched.applicators || patched.applicators.length === 0) {
+    patched.applicators = DEFAULT_APPLICATORS;
+    patched.defaultApplicatorId = 'carmen';
+    needsSave = true;
+  }
+  if (!patched.defaultApplicatorId) {
+    patched.defaultApplicatorId = patched.applicators[0]?.id || 'carmen';
+    needsSave = true;
+  }
+  if (patched.studioName === 'Mi Estudio Tattoo') {
+    patched.studioName = 'Karnana Tattoo';
+    if (!patched.legalName) patched.legalName = 'Carmen Sánchez Valdés';
+    if (!patched.fiscalAddress) {
+      patched.fiscalAddress = 'C/ Trebujena 14b, 11550 Chipiona, Cádiz';
+    }
+    if (!patched.phone) patched.phone = '642075144';
+    if (!patched.email) patched.email = 'karnanatattoo@gmail.com';
+    if (!patched.sanitaryLicense) patched.sanitaryLicense = '4100101822';
+    patched.consentTemplate = DEFAULT_CONSENT_TEMPLATE;
+    patched.aftercareTemplate = DEFAULT_AFTERCARE_TEMPLATE;
+    needsSave = true;
+  }
+
+  if (needsSave) {
+    await db.settings.put(patched);
+  }
+  return patched;
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {
@@ -116,6 +154,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
 
 export interface CompleteSessionInput {
   client: Omit<Client, 'id' | 'createdAt' | 'updatedAt'>;
+  applicatorId?: string;
   isMinor: boolean;
   guardianData?: GuardianData;
   healthAnswers: HealthQuestionnaire;
@@ -146,13 +185,13 @@ export async function completeTattooSession(
 ): Promise<CompleteSessionResult> {
   const normalizedDoc = normalizeDocNumber(input.client.documentNumber);
   if (!normalizedDoc) {
-    throw new Error('El número de DNI/NIE/Pasaporte del cliente es obligatorio.');
+    throw new Error('El número de DNI/NIE/Pasaporte es obligatorio.');
   }
   if (!input.acceptedConsent || !input.clientSignatureDataUrl) {
     throw new Error('El consentimiento informado debe estar aceptado y firmado.');
   }
   if (input.isMinor && (!input.guardianData?.fullName || !input.guardianSignatureDataUrl)) {
-    throw new Error('Para menores de 18 años es obligatoria la autorización y firma del tutor legal.');
+    throw new Error('Para menores de 18 años es obligatoria la autorización y firma del representante legal.');
   }
 
   return db.transaction(
@@ -163,6 +202,14 @@ export async function completeTattooSession(
       const nowIso = new Date().toISOString();
       const dateOnly = todayIsoDate();
 
+      const chosenApplicator =
+        settings.applicators?.find((a) => a.id === input.applicatorId) ??
+        settings.applicators?.find((a) => a.id === settings.defaultApplicatorId) ??
+        settings.applicators?.[0];
+
+      const applicatorSignature =
+        chosenApplicator?.signatureDataUrl || settings.artistSignatureDataUrl;
+
       // 1. Upsert Client by normalized document number
       const existingClient = await db.clients
         .where('documentNumber')
@@ -170,13 +217,22 @@ export async function completeTattooSession(
         .first();
 
       const clientId = existingClient?.id ?? crypto.randomUUID();
+      const firstName = input.client.firstName?.trim() || '';
+      const lastName = input.client.lastName?.trim() || '';
+      const computedFullName =
+        [firstName, lastName].filter(Boolean).join(' ').trim() ||
+        input.client.fullName.trim();
+
       const clientRecord: Client = {
         id: clientId,
-        fullName: input.client.fullName.trim(),
+        firstName,
+        lastName,
+        fullName: computedFullName,
         documentType: input.client.documentType,
         documentNumber: normalizedDoc,
         birthDate: input.client.birthDate,
         fiscalAddress: input.client.fiscalAddress.trim(),
+        city: input.client.city?.trim() || existingClient?.city || '',
         phone: input.client.phone.trim(),
         email: input.client.email.trim(),
         notes: input.client.notes?.trim() || existingClient?.notes || '',
@@ -185,12 +241,19 @@ export async function completeTattooSession(
       };
       await db.clients.put(clientRecord);
 
+      const fullAddressWithCity = [clientRecord.fiscalAddress, clientRecord.city]
+        .filter(Boolean)
+        .join(', ');
+
       const clientSnapshot: ClientSnapshot = {
+        firstName: clientRecord.firstName,
+        lastName: clientRecord.lastName,
         fullName: clientRecord.fullName,
         documentType: clientRecord.documentType,
         documentNumber: clientRecord.documentNumber,
         birthDate: clientRecord.birthDate,
-        fiscalAddress: clientRecord.fiscalAddress,
+        fiscalAddress: fullAddressWithCity || clientRecord.fiscalAddress,
+        city: clientRecord.city,
         phone: clientRecord.phone,
         email: clientRecord.email,
       };
@@ -201,9 +264,10 @@ export async function completeTattooSession(
         (m): m is SanitaryMaterial => Boolean(m)
       );
 
-      // 3. Compute consent hash (using Dexie.waitFor for WebKit IndexedDB safety)
+      // 3. Compute consent hash
       const consentPayload = JSON.stringify({
         clientSnapshot,
+        applicator: chosenApplicator?.fullName ?? settings.legalName,
         isMinor: input.isMinor,
         guardianData: input.guardianData ?? null,
         healthAnswers: input.healthAnswers,
@@ -272,7 +336,8 @@ export async function completeTattooSession(
             fiscalAddress: settings.fiscalAddress,
             phone: settings.phone,
             email: settings.email,
-            sanitaryLicense: settings.sanitaryLicense,
+            sanitaryLicense:
+              chosenApplicator?.sanitaryAuthNumber || settings.sanitaryLicense,
           },
           clientSnapshot,
           concept:
@@ -302,7 +367,15 @@ export async function completeTattooSession(
         clientId,
         performedAt: nowIso,
         dateOnly,
-        clientSnapshot,
+        applicatorId: chosenApplicator?.id,
+        applicatorName: chosenApplicator?.fullName || settings.legalName,
+        applicatorAuthNumber:
+          chosenApplicator?.sanitaryAuthNumber || settings.sanitaryLicense,
+        clientSnapshot: {
+          ...clientSnapshot,
+          // Keep pure street address on consent snapshot while preserving city separately
+          fiscalAddress: clientRecord.fiscalAddress,
+        },
         isMinor: input.isMinor,
         guardianData: input.isMinor ? input.guardianData : undefined,
         healthAnswers: input.healthAnswers,
@@ -315,7 +388,7 @@ export async function completeTattooSession(
         guardianSignatureDataUrl: input.isMinor
           ? input.guardianSignatureDataUrl
           : undefined,
-        artistSignatureDataUrl: settings.artistSignatureDataUrl,
+        artistSignatureDataUrl: applicatorSignature,
         signedAt: input.signedAt,
         consentHash,
         totalAmount: breakdown.totalAmount,
@@ -335,6 +408,8 @@ export async function completeTattooSession(
         materialId: mat.id,
         clientFullName: clientRecord.fullName,
         clientDocument: `${clientRecord.documentType} ${clientRecord.documentNumber}`,
+        clientPhone: clientRecord.phone,
+        applicatorName: sessionRecord.applicatorName,
         bodyArea: sessionRecord.bodyArea,
         snapshotCategory: mat.category,
         snapshotBrand: mat.brand,
@@ -367,7 +442,7 @@ export interface CreateRectificativeInput {
   originalInvoiceId: string;
   reason: string;
   mode: 'full_cancellation' | 'custom_difference';
-  differenceAmount?: number; // signed amount (e.g. -50) if mode === 'custom_difference'
+  differenceAmount?: number;
   correctedClientSnapshot?: ClientSnapshot;
   paymentMethod?: PaymentMethod;
 }

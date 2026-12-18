@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -9,6 +9,7 @@ import {
   Droplets,
   FileSignature,
   HeartHandshake,
+  History,
   Lock,
   Plus,
   QrCode,
@@ -32,7 +33,10 @@ import type {
   MaterialCategory,
   PaymentMethod,
 } from '../types/models';
-import { EMPTY_HEALTH_QUESTIONNAIRE } from '../lib/templates';
+import {
+  DEFAULT_APPLICATORS,
+  EMPTY_HEALTH_QUESTIONNAIRE,
+} from '../lib/templates';
 import {
   calculateAge,
   calculateInvoiceBreakdown,
@@ -71,8 +75,19 @@ const PAYMENT_METHODS: PaymentMethod[] = [
   'Transferencia',
 ];
 
+function parseInitialQr(qrParam: string | null): ClientQrPayload | null {
+  if (!qrParam) return null;
+  try {
+    return decodeClientQrPayload(`qr=${qrParam}`);
+  } catch {
+    return null;
+  }
+}
+
 export function NewSessionPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [initialQr] = useState(() => parseInitialQr(searchParams.get('qr')));
+
   const settings = useLiveQuery(() => db.settings.get('main'), []);
   const clients = useLiveQuery(() => db.clients.orderBy('fullName').toArray(), []);
   const materials = useLiveQuery(
@@ -81,7 +96,9 @@ export function NewSessionPage() {
   );
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [qrLoadedNotice, setQrLoadedNotice] = useState('');
+  const [qrLoadedNotice, setQrLoadedNotice] = useState(() =>
+    initialQr ? `Ficha de ${initialQr.fn} cargada desde el código QR.` : ''
+  );
   const [showScanner, setShowScanner] = useState(false);
   const [showClientSearch, setShowClientSearch] = useState(false);
   const [clientQuery, setClientQuery] = useState('');
@@ -89,27 +106,48 @@ export function NewSessionPage() {
     null
   );
 
-  // Step 1: Client & Health
-  const [fullName, setFullName] = useState('');
-  const [documentType, setDocumentType] = useState<DocumentType>('DNI');
-  const [documentNumber, setDocumentNumber] = useState('');
-  const [birthDate, setBirthDate] = useState('');
-  const [fiscalAddress, setFiscalAddress] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [guardian, setGuardian] = useState<GuardianData>({
-    fullName: '',
-    documentType: 'DNI',
-    documentNumber: '',
-    relationship: 'Madre',
-  });
+  // Applicator selector (BOJA Box 2)
+  const [selectedApplicatorId, setSelectedApplicatorId] = useState<string>('');
+
+  // Step 1: Client & Health (BOJA fields)
+  const [firstName, setFirstName] = useState(() => initialQr?.f1 ?? '');
+  const [lastName, setLastName] = useState(() => initialQr?.f2 ?? '');
+  const [documentType, setDocumentType] = useState<DocumentType>(
+    () => initialQr?.dt ?? 'DNI'
+  );
+  const [documentNumber, setDocumentNumber] = useState(
+    () => initialQr?.dn ?? ''
+  );
+  const [birthDate, setBirthDate] = useState(() => initialQr?.bd ?? '');
+  const [fiscalAddress, setFiscalAddress] = useState(() => initialQr?.ad ?? '');
+  const [city, setCity] = useState(() => initialQr?.ct ?? '');
+  const [phone, setPhone] = useState(() => initialQr?.ph ?? '');
+  const [email, setEmail] = useState(() => initialQr?.em ?? '');
+  const [guardian, setGuardian] = useState<GuardianData>(
+    () =>
+      initialQr?.gd ?? {
+        firstName: '',
+        lastName: '',
+        fullName: '',
+        birthDate: '',
+        documentType: 'DNI',
+        documentNumber: '',
+        address: '',
+        city: '',
+        phone: '',
+        email: '',
+        relationship: 'Madre',
+      }
+  );
   const [health, setHealth] = useState<HealthQuestionnaire>(
-    EMPTY_HEALTH_QUESTIONNAIRE
+    () => initialQr?.ha ?? EMPTY_HEALTH_QUESTIONNAIRE
   );
 
   // Step 2: Signatures & Consents
   const [acceptedConsent, setAcceptedConsent] = useState(false);
-  const [acceptedImageRights, setAcceptedImageRights] = useState(true);
+  const [acceptedImageRights, setAcceptedImageRights] = useState(
+    () => initialQr?.im ?? true
+  );
   const [clientSignature, setClientSignature] = useState('');
   const [guardianSignature, setGuardianSignature] = useState('');
   const [signedAt, setSignedAt] = useState('');
@@ -137,6 +175,20 @@ export function NewSessionPage() {
   const [completedResult, setCompletedResult] =
     useState<CompleteSessionResult | null>(null);
 
+  const applicators = settings?.applicators?.length
+    ? settings.applicators
+    : DEFAULT_APPLICATORS;
+  const activeApplicatorId =
+    selectedApplicatorId ||
+    settings?.defaultApplicatorId ||
+    applicators[0]?.id ||
+    'carmen';
+
+  const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+  const guardianFullName =
+    `${guardian.firstName?.trim() || ''} ${guardian.lastName?.trim() || ''}`.trim() ||
+    guardian.fullName.trim();
+
   const age = calculateAge(birthDate);
   const isMinor = age !== null && age < 18;
 
@@ -149,11 +201,14 @@ export function NewSessionPage() {
   const inkMaterials = activeValidMaterials.filter((m) => m.category === 'ink');
 
   const handleLoadExistingClient = (c: Client) => {
-    setFullName(c.fullName);
+    const parts = c.fullName.split(' ');
+    setFirstName(c.firstName || parts[0] || '');
+    setLastName(c.lastName || parts.slice(1).join(' ') || '');
     setDocumentType(c.documentType);
     setDocumentNumber(c.documentNumber);
     setBirthDate(c.birthDate);
     setFiscalAddress(c.fiscalAddress);
+    setCity(c.city || '');
     setPhone(c.phone);
     setEmail(c.email);
     setShowClientSearch(false);
@@ -161,11 +216,13 @@ export function NewSessionPage() {
   };
 
   const handleQrDetected = (payload: ClientQrPayload) => {
-    setFullName(payload.fn);
+    setFirstName(payload.f1);
+    setLastName(payload.f2);
     setDocumentType(payload.dt);
     setDocumentNumber(payload.dn);
     setBirthDate(payload.bd);
     setFiscalAddress(payload.ad);
+    setCity(payload.ct);
     setPhone(payload.ph);
     setEmail(payload.em);
     if (payload.gd) setGuardian(payload.gd);
@@ -173,39 +230,62 @@ export function NewSessionPage() {
     setAcceptedImageRights(payload.im);
     setShowScanner(false);
     setQrLoadedNotice(`Ficha de ${payload.fn} cargada desde el código QR.`);
-  };
-
-  useEffect(() => {
-    const qrParam = searchParams.get('qr');
-    if (!qrParam) return;
-    try {
-      const payload = decodeClientQrPayload(`qr=${qrParam}`);
-      handleQrDetected(payload);
-      setError('');
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'No se pudo leer el código QR.'
-      );
-    } finally {
+    if (searchParams.has('qr')) {
       setSearchParams({}, { replace: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  };
+
+  const handleRepeatLastMaterials = async () => {
+    const lastSession = await db.sessions
+      .orderBy('performedAt')
+      .reverse()
+      .first();
+    if (!lastSession) {
+      setError('Aún no hay sesiones anteriores para repetir materiales.');
+      return;
+    }
+    const usages = await db.sessionMaterials
+      .where('sessionId')
+      .equals(lastSession.id)
+      .toArray();
+    const validIds = new Set(activeValidMaterials.map((m) => m.id));
+    const repeatable = usages
+      .map((u) => u.materialId)
+      .filter((id) => validIds.has(id));
+
+    if (repeatable.length === 0) {
+      setError(
+        'Los lotes de la última sesión ya no están activos o han caducado.'
+      );
+      return;
+    }
+    setError('');
+    setSelectedMaterialIds(Array.from(new Set(repeatable)));
+  };
 
   const goToClientSignatureStep = () => {
-    if (!fullName.trim() || !documentNumber.trim() || !birthDate || !fiscalAddress.trim()) {
+    if (
+      !firstName.trim() ||
+      !lastName.trim() ||
+      !documentNumber.trim() ||
+      !birthDate ||
+      !fiscalAddress.trim()
+    ) {
       setError(
-        'Completa nombre, DNI/NIE/Pasaporte, fecha de nacimiento y dirección fiscal antes de pasar a la firma.'
+        'Completa nombre, apellidos, DNI, fecha de nacimiento y dirección antes de pasar a la firma.'
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    if (isMinor && (!guardian.fullName.trim() || !guardian.documentNumber.trim())) {
+    if (isMinor && (!guardianFullName || !guardian.documentNumber.trim())) {
       setError(
-        'Para menores de 18 años debes indicar nombre y documento del padre, madre o tutor/a legal.'
+        'Para menores de 18 años debes indicar nombre, apellidos y DNI del representante legal.'
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
+    }
+    if (searchParams.has('qr')) {
+      setSearchParams({}, { replace: true });
     }
     setError('');
     setStep(2);
@@ -214,15 +294,17 @@ export function NewSessionPage() {
 
   const handleClientConfirmSignature = () => {
     if (!acceptedConsent) {
-      setError('Es obligatorio marcar la casilla de aceptación del consentimiento informado.');
+      setError(
+        'Es obligatorio marcar la casilla de aceptación del consentimiento informado.'
+      );
       return;
     }
     if (!clientSignature) {
-      setError('Falta la firma en el recuadro del cliente.');
+      setError('Falta la firma de la persona usuaria.');
       return;
     }
     if (isMinor && !guardianSignature) {
-      setError('Falta la firma obligatoria del padre, madre o tutor/a legal.');
+      setError('Falta la firma obligatoria del representante legal.');
       return;
     }
     setError('');
@@ -259,14 +341,16 @@ export function NewSessionPage() {
 
   const handleFinalizeSession = async () => {
     if (!bodyArea.trim()) {
-      setError('Indica la zona del cuerpo tatuada.');
+      setError('Indica la localización anatómica tatuada.');
       return;
     }
     const numericPrice = Number(enteredAmount.replace(',', '.')) || 0;
     const numericDeposit = Number(depositAmount.replace(',', '.')) || 0;
 
     if (generateInvoice && numericPrice <= 0) {
-      setError('Introduce un importe mayor que 0 € para generar la factura (o desmarca emitir factura).');
+      setError(
+        'Introduce un importe mayor que 0 € para generar la factura (o desmarca emitir factura).'
+      );
       return;
     }
 
@@ -274,17 +358,26 @@ export function NewSessionPage() {
     setError('');
     try {
       const result = await completeTattooSession({
+        applicatorId: activeApplicatorId,
         client: {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
           fullName,
           documentType,
           documentNumber,
           birthDate,
           fiscalAddress,
+          city: city.trim(),
           phone,
           email,
         },
         isMinor,
-        guardianData: isMinor ? guardian : undefined,
+        guardianData: isMinor
+          ? {
+              ...guardian,
+              fullName: guardianFullName,
+            }
+          : undefined,
         healthAnswers: health,
         acceptedConsent,
         acceptedImageRights,
@@ -315,10 +408,12 @@ export function NewSessionPage() {
 
   const resetForNewSession = () => {
     setStep(1);
-    setFullName('');
+    setFirstName('');
+    setLastName('');
     setDocumentNumber('');
     setBirthDate('');
     setFiscalAddress('');
+    setCity('');
     setPhone('');
     setEmail('');
     setHealth(EMPTY_HEALTH_QUESTIONNAIRE);
@@ -334,6 +429,7 @@ export function NewSessionPage() {
     setDepositAmount('');
     setPrivateNotes('');
     setCompletedResult(null);
+    setQrLoadedNotice('');
     setError('');
   };
 
@@ -346,7 +442,7 @@ export function NewSessionPage() {
             <div className="flex items-center gap-2">
               <FileSignature className="h-4 w-4 text-amber-400" />
               <span className="text-xs font-bold text-zinc-100">
-                Lectura y Firma del Consentimiento
+                Consentimiento Decreto 71/2017 BOJA
               </span>
             </div>
             <button
@@ -359,13 +455,7 @@ export function NewSessionPage() {
             </button>
           </div>
 
-          {qrLoadedNotice && (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs font-semibold text-emerald-300">
-          ✓ {qrLoadedNotice}
-        </div>
-      )}
-
-      {error && (
+          {error && (
             <div className="rounded-2xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs font-medium text-rose-300">
               {error}
             </div>
@@ -374,14 +464,15 @@ export function NewSessionPage() {
           {/* Client summary card */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5 text-xs">
             <p className="font-bold text-zinc-100">
-              {fullName} ({documentType} {documentNumber})
+              Yo, D/DÑA {fullName} ({documentType} {documentNumber})
             </p>
             <p className="mt-0.5 text-zinc-400">
               Nacimiento: {formatDateEs(birthDate)} · Dir: {fiscalAddress}
+              {city ? ` (${city})` : ''}
             </p>
             {isMinor && (
               <p className="mt-1 font-semibold text-amber-300">
-                Tutor/a ({guardian.relationship}): {guardian.fullName} ({guardian.documentNumber})
+                Representante legal ({guardian.relationship}): {guardianFullName} ({guardian.documentNumber})
               </p>
             )}
           </div>
@@ -389,7 +480,7 @@ export function NewSessionPage() {
           {/* Scrollable Legal Clauses */}
           <div className="space-y-2 rounded-3xl border border-zinc-800 bg-zinc-900/80 p-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400">
-              Consentimiento Informado — {settings?.studioName || 'Estudio'}
+              Consentimiento para Técnicas de Tattoo — {settings?.studioName || 'Karnana Tattoo'}
             </h3>
             <div className="max-h-60 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-relaxed whitespace-pre-line text-zinc-300">
               {settings?.consentTemplate}
@@ -406,7 +497,7 @@ export function NewSessionPage() {
                 className="mt-0.5 h-5 w-5 shrink-0 accent-amber-500"
               />
               <span className="text-xs font-semibold text-zinc-100">
-                He leído y acepto el Consentimiento Informado sanitario y confirmo que los datos médicos declarados son veraces. (Obligatorio)
+                Manifiesto que he comprendido la información recibida, que mi historial médico es veraz y AUTORIZO LA APLICACIÓN DE LA CITADA TÉCNICA (Tattoo). (Obligatorio)
               </span>
             </label>
 
@@ -418,7 +509,7 @@ export function NewSessionPage() {
                 className="mt-0.5 h-5 w-5 shrink-0 accent-amber-500"
               />
               <span className="text-xs text-zinc-300">
-                Autorizo de forma opcional que el estudio pueda fotografiar/grabar el tatuaje para su publicación en redes sociales o portfolio.
+                Autorizo de forma opcional que el establecimiento pueda fotografiar/grabar el tatuaje para redes sociales o portfolio.
               </span>
             </label>
           </div>
@@ -426,7 +517,7 @@ export function NewSessionPage() {
           {/* Client Signature */}
           <div className="rounded-3xl border border-zinc-800 bg-zinc-900/80 p-4">
             <SignaturePad
-              label={`Firma del cliente (${fullName})`}
+              label={`Firma de el/la persona (${fullName})`}
               value={clientSignature}
               onChange={setClientSignature}
             />
@@ -436,8 +527,8 @@ export function NewSessionPage() {
           {isMinor && (
             <div className="rounded-3xl border border-amber-500/40 bg-zinc-900/80 p-4">
               <SignaturePad
-                label={`Firma del ${guardian.relationship} (${guardian.fullName})`}
-                sublabel="Obligatoria al tratarse de un/a menor de 18 años"
+                label={`Firma Representante legal (${guardianFullName})`}
+                sublabel="Obligatoria para autorización a menores"
                 value={guardianSignature}
                 onChange={setGuardianSignature}
               />
@@ -483,7 +574,7 @@ export function NewSessionPage() {
       const blob = await generateConsentPdf(session, materialsUsed, snapSettings);
       await shareOrDownloadBlob(
         blob,
-        `consentimiento-${session.dateOnly}-${safeClientSlug}.pdf`,
+        `consentimiento-boja-${session.dateOnly}-${safeClientSlug}.pdf`,
         `Consentimiento ${session.clientSnapshot.fullName}`
       );
     };
@@ -512,18 +603,20 @@ export function NewSessionPage() {
         <div className="rounded-3xl border border-emerald-500/40 bg-emerald-500/10 p-5 text-center">
           <CheckCircle2 className="mx-auto h-11 w-11 text-emerald-400" />
           <h2 className="mt-2 text-lg font-bold text-zinc-100">
-            ¡Sesión cerrada y registrada!
+            ¡Sesión registrada en Trazabilidad y Facturación!
           </h2>
           <p className="mt-1 text-xs text-zinc-300">
-            Cliente: <strong>{session.clientSnapshot.fullName}</strong> ·{' '}
-            {materialsUsed.length} lote(s) anotados en el Libro de Sanidad
+            Usuaria: <strong>{session.clientSnapshot.fullName}</strong> ·
+            Aplicadora: <strong>{session.applicatorName}</strong> ·{' '}
+            {materialsUsed.length} material(es) anotados en{' '}
+            <strong>10. TRAZABILIDAD</strong>
             {invoice ? ` · Factura ${invoice.fullNumber}` : ''}
           </p>
         </div>
 
         <div className="space-y-2.5 rounded-3xl border border-zinc-800 bg-zinc-900/80 p-4">
           <p className="text-xs font-bold text-zinc-300">
-            Compartir por WhatsApp / AirDrop / Guardar en Archivos:
+            Descargar / Compartir por WhatsApp / Guardar en Archivos:
           </p>
 
           <button
@@ -533,7 +626,7 @@ export function NewSessionPage() {
           >
             <span className="flex items-center gap-2.5">
               <FileSignature className="h-4 w-4 text-amber-400" />
-              Consentimiento Firmado + Lotes (PDF)
+              Documento Consentimiento Oficial BOJA (PDF)
             </span>
             <Share2 className="h-4 w-4 text-zinc-400" />
           </button>
@@ -559,7 +652,7 @@ export function NewSessionPage() {
           >
             <span className="flex items-center gap-2.5">
               <HeartHandshake className="h-4 w-4 text-emerald-400" />
-              Guía de Cuidados para el Cliente (PDF)
+              Guía de Cuidados Karnana Tattoo (PDF)
             </span>
             <Share2 className="h-4 w-4 text-zinc-400" />
           </button>
@@ -574,10 +667,10 @@ export function NewSessionPage() {
             + Otra sesión
           </button>
           <Link
-            to="/"
+            to="/archivo?tab=sanidad"
             className="flex items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/60 py-3 text-xs font-semibold text-amber-400"
           >
-            Volver a Inicio
+            Ver 10. Trazabilidad
           </Link>
         </div>
       </div>
@@ -615,7 +708,7 @@ export function NewSessionPage() {
         <span className="text-zinc-400">2. Firma</span>
         <span className="text-zinc-600">→</span>
         <span className={step === 3 ? 'font-bold text-amber-400' : 'text-zinc-400'}>
-          3. Agujas y Factura
+          3. Trazabilidad y Factura
         </span>
       </div>
 
@@ -692,23 +785,71 @@ export function NewSessionPage() {
             </div>
           )}
 
+          {/* Applicator Selection (BOJA Box 2) */}
+          {applicators.length > 1 && (
+            <section className="space-y-2 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-3.5">
+              <p className="text-xs font-bold text-zinc-300">
+                Aplicador/a de la técnica (casilla BOJA):
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {applicators.map((app) => {
+                  const active = activeApplicatorId === app.id;
+                  return (
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={() => setSelectedApplicatorId(app.id)}
+                      className={`flex items-center justify-between rounded-2xl border px-3 py-2 text-left text-xs transition ${
+                        active
+                          ? 'border-amber-500 bg-amber-500/15 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-bold">{app.fullName}</p>
+                        <p className="text-[10px] text-zinc-400">
+                          Aut. sanitaria: {app.sanitaryAuthNumber}
+                        </p>
+                      </div>
+                      {active && <Check className="h-4 w-4 shrink-0 text-amber-400" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Client identification */}
           <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-4">
             <h3 className="text-sm font-bold text-zinc-100">
-              Datos del Cliente (Consentimiento y Factura)
+              Datos Identificativos de la Persona Usuaria
             </h3>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
-                Nombre y apellidos *
-              </label>
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Nombre completo del cliente"
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Nombre *
+                </label>
+                <input
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="Nombre"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Apellidos *
+                </label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="Dos apellidos"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
@@ -730,7 +871,7 @@ export function NewSessionPage() {
               </div>
               <div className="col-span-2">
                 <label className="mb-1 block text-xs font-medium text-zinc-400">
-                  Nº Documento *
+                  DNI / Documento *
                 </label>
                 <input
                   type="text"
@@ -759,17 +900,28 @@ export function NewSessionPage() {
             {isMinor && (
               <div className="space-y-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3">
                 <p className="text-xs font-bold text-amber-300">
-                  Cliente menor de edad ({age} años) — Tutor/a Legal obligatorio
+                  Representante Legal (autorización a menores — {age} años)
                 </p>
-                <input
-                  type="text"
-                  value={guardian.fullName}
-                  onChange={(e) =>
-                    setGuardian({ ...guardian, fullName: e.target.value })
-                  }
-                  placeholder="Nombre y apellidos del padre/madre/tutor *"
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={guardian.firstName ?? ''}
+                    onChange={(e) =>
+                      setGuardian({ ...guardian, firstName: e.target.value })
+                    }
+                    placeholder="Nombre representante *"
+                    className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    value={guardian.lastName ?? ''}
+                    onChange={(e) =>
+                      setGuardian({ ...guardian, lastName: e.target.value })
+                    }
+                    placeholder="Apellidos representante *"
+                    className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -780,7 +932,7 @@ export function NewSessionPage() {
                         documentNumber: e.target.value.toUpperCase(),
                       })
                     }
-                    placeholder="DNI/NIE del tutor *"
+                    placeholder="DNI representante *"
                     className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 uppercase text-zinc-100"
                   />
                   <select
@@ -799,20 +951,83 @@ export function NewSessionPage() {
                     <option value="Tutor/a legal">Tutor/a legal</option>
                   </select>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-zinc-400">
+                      Fecha nac. representante
+                    </label>
+                    <input
+                      type="date"
+                      value={guardian.birthDate ?? ''}
+                      onChange={(e) =>
+                        setGuardian({ ...guardian, birthDate: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-zinc-400">
+                      Teléfono representante
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="Teléfono"
+                      value={guardian.phone ?? ''}
+                      onChange={(e) =>
+                        setGuardian({ ...guardian, phone: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-zinc-100"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Dirección representante"
+                    value={guardian.address ?? ''}
+                    onChange={(e) =>
+                      setGuardian({ ...guardian, address: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Población"
+                    value={guardian.city ?? ''}
+                    onChange={(e) =>
+                      setGuardian({ ...guardian, city: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+                  />
+                </div>
               </div>
             )}
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-400">
-                Dirección completa (obligatoria para factura) *
-              </label>
-              <input
-                type="text"
-                value={fiscalAddress}
-                onChange={(e) => setFiscalAddress(e.target.value)}
-                placeholder="Calle, número, código postal y ciudad"
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Dirección *
+                </label>
+                <input
+                  type="text"
+                  value={fiscalAddress}
+                  onChange={(e) => setFiscalAddress(e.target.value)}
+                  placeholder="Calle, número, piso..."
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Población
+                </label>
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="Ej. Chipiona"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -830,7 +1045,7 @@ export function NewSessionPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-400">
-                  Email
+                  Correo electrónico
                 </label>
                 <input
                   type="email"
@@ -846,7 +1061,7 @@ export function NewSessionPage() {
           {/* Health Questionnaire */}
           <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-4">
             <h3 className="text-sm font-bold text-zinc-100">
-              Cuestionario Sanitario
+              Antes de realizar el tatuaje, danos detalle de tu Historial Médico
             </h3>
             <HealthFormSection value={health} onChange={setHealth} />
           </section>
@@ -866,7 +1081,7 @@ export function NewSessionPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
             <span className="font-semibold text-emerald-300">
-              ✓ Consentimiento firmado por {fullName}
+              ✓ Firmado por {fullName}
             </span>
             <button
               type="button"
@@ -881,11 +1096,11 @@ export function NewSessionPage() {
           {/* Tattoo Area & Concept */}
           <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-4">
             <h3 className="text-sm font-bold text-zinc-100">
-              Trabajo Realizado
+              Aplicación de la Técnica (BOJA)
             </h3>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-400">
-                Zona anatómica tatuada *
+                Localización anatómica *
               </label>
               <input
                 type="text"
@@ -910,7 +1125,7 @@ export function NewSessionPage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-400">
-                Concepto / Descripción (saldrá en la factura)
+                Concepto para Factura (opcional)
               </label>
               <input
                 type="text"
@@ -919,32 +1134,43 @@ export function NewSessionPage() {
                 placeholder={
                   bodyArea
                     ? `Realización de tatuaje en ${bodyArea.toLowerCase()}`
-                    : 'Ej. Realización de tatuaje artístico línea fina'
+                    : 'Ej. Realización de tatuaje artístico'
                 }
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
               />
             </div>
           </section>
 
-          {/* Sanitary Registry Selection: Needles & Inks */}
+          {/* Sanitary Registry Selection: Needles & Inks (10. TRAZABILIDAD) */}
           <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-zinc-100">
-                  Registro Sanitario (Agujas y Tintas)
+                  10. Trazabilidad (Pigmentos y Agujas)
                 </h3>
                 <p className="text-[11px] text-zinc-400">
-                  Toca los materiales usados hoy ({selectedMaterialIds.length} seleccionados)
+                  Selecciona tintas y agujas empleadas ({selectedMaterialIds.length} seleccionados)
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowQuickMat((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Lote rápido
-              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleRepeatLastMaterials()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200"
+                  title="Repetir los mismos lotes de la sesión anterior"
+                >
+                  <History className="h-3.5 w-3.5 text-emerald-400" />
+                  Repetir anterior
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickMat((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Lote rápido
+                </button>
+              </div>
             </div>
 
             {showQuickMat && (
@@ -970,27 +1196,35 @@ export function NewSessionPage() {
                         : 'bg-zinc-800 text-zinc-300'
                     }`}
                   >
-                    Tinta
+                    Pigmento / Tinta
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
-                    placeholder="Marca (ej. Kwadron)"
+                    placeholder={
+                      qmCat === 'ink'
+                        ? 'Marca (ej. Dynamic)'
+                        : 'Marca (ej. Kwadron)'
+                    }
                     value={qmBrand}
                     onChange={(e) => setQmBrand(e.target.value)}
                     className="rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100"
                   />
                   <input
                     type="text"
-                    placeholder="Calibre/Color (ej. 03RL)"
+                    placeholder={
+                      qmCat === 'ink'
+                        ? 'Color (ej. Black)'
+                        : 'Calibre (ej. 30/03RL)'
+                    }
                     value={qmModel}
                     onChange={(e) => setQmModel(e.target.value)}
                     className="rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100"
                   />
                   <input
                     type="text"
-                    placeholder="Nº LOTE"
+                    placeholder="Nº LOTE (ej. UB603065)"
                     value={qmBatch}
                     onChange={(e) => setQmBatch(e.target.value.toUpperCase())}
                     className="rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 uppercase text-xs text-zinc-100"
@@ -1012,54 +1246,11 @@ export function NewSessionPage() {
               </div>
             )}
 
-            {/* Needles */}
+            {/* Inks */}
             <div className="space-y-1.5">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-                <Syringe className="h-3.5 w-3.5 text-amber-400" />
-                Agujas / Cartuchos vigentes
-              </p>
-              {needleMaterials.length === 0 ? (
-                <p className="text-xs text-zinc-500">
-                  No tienes cajas de agujas activas. Usa "+ Lote rápido".
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {needleMaterials.map((m) => {
-                    const selected = selectedMaterialIds.includes(m.id);
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => toggleMaterial(m.id)}
-                        className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left transition ${
-                          selected
-                            ? 'border-amber-400 bg-amber-500/15 text-zinc-100'
-                            : 'border-zinc-800 bg-zinc-950/70 text-zinc-300'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold">
-                            {m.brand} · {m.modelOrColor}
-                          </p>
-                          <p className="font-mono text-[10px] text-zinc-400">
-                            Lote {m.batchNumber} · Cad {formatDateEs(m.expiresAt)}
-                          </p>
-                        </div>
-                        {selected && (
-                          <Check className="h-4 w-4 shrink-0 text-amber-400" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Inks */}
-            <div className="space-y-1.5 pt-1">
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
                 <Droplets className="h-3.5 w-3.5 text-sky-400" />
-                Tintas / Pigmentos vigentes
+                Pigmentos / Tintas vigentes
               </p>
               {inkMaterials.length === 0 ? (
                 <p className="text-xs text-zinc-500">
@@ -1085,7 +1276,50 @@ export function NewSessionPage() {
                             {m.brand} · {m.modelOrColor}
                           </p>
                           <p className="font-mono text-[10px] text-zinc-400">
-                            Lote {m.batchNumber} · Cad {formatDateEs(m.expiresAt)}
+                            Lot {m.batchNumber} · Cad {formatDateEs(m.expiresAt)}
+                          </p>
+                        </div>
+                        {selected && (
+                          <Check className="h-4 w-4 shrink-0 text-amber-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Needles */}
+            <div className="space-y-1.5 pt-1">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+                <Syringe className="h-3.5 w-3.5 text-amber-400" />
+                Agujas vigentes
+              </p>
+              {needleMaterials.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No tienes cajas de agujas activas. Usa "+ Lote rápido".
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {needleMaterials.map((m) => {
+                    const selected = selectedMaterialIds.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => toggleMaterial(m.id)}
+                        className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left transition ${
+                          selected
+                            ? 'border-amber-400 bg-amber-500/15 text-zinc-100'
+                            : 'border-zinc-800 bg-zinc-950/70 text-zinc-300'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold">
+                            {m.brand} · {m.modelOrColor}
+                          </p>
+                          <p className="font-mono text-[10px] text-zinc-400">
+                            Lot {m.batchNumber} · Cad {formatDateEs(m.expiresAt)}
                           </p>
                         </div>
                         {selected && (
@@ -1201,7 +1435,7 @@ export function NewSessionPage() {
                 type="text"
                 value={privateNotes}
                 onChange={(e) => setPrivateNotes(e.target.value)}
-                placeholder="Ej. Máquina 7.2V, piel sensible, repaso en 30 días..."
+                placeholder="Ej. Máquina 7.2V, piel sensible..."
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
               />
             </div>
@@ -1216,7 +1450,7 @@ export function NewSessionPage() {
             <CheckCircle2 className="h-5 w-5" />
             {saving
               ? 'Guardando y generando documentos...'
-              : 'Cerrar Sesión y Generar Consentimiento + Factura'}
+              : 'Cerrar Sesión y Generar Consentimiento BOJA + Factura'}
           </button>
         </div>
       )}

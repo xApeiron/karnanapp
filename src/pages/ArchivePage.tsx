@@ -21,7 +21,11 @@ import {
   createRectificativeInvoice,
   db,
 } from '../db/database';
-import type { Invoice, TattooSession } from '../types/models';
+import type {
+  Invoice,
+  SessionMaterialUsage,
+  TattooSession,
+} from '../types/models';
 import {
   formatCurrency,
   formatDateEs,
@@ -33,6 +37,7 @@ import {
   generateAftercarePdf,
   generateConsentPdf,
   generateInvoicePdf,
+  type TraceabilityRow,
 } from '../lib/pdfGenerator';
 import {
   exportGestoriaZip,
@@ -72,11 +77,10 @@ export function ArchivePage() {
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [quarter, setQuarter] = useState<QuarterFilter>('ALL');
 
-  const [sanitaryFrom, setSanitaryFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
-  const [sanitaryTo, setSanitaryTo] = useState(() => todayIsoDate());
-  const [sanitaryCat, setSanitaryCat] = useState<'all' | 'needle' | 'ink'>(
-    'all'
+  const [sanitaryFrom, setSanitaryFrom] = useState(
+    () => `${new Date().getFullYear()}-01-01`
   );
+  const [sanitaryTo, setSanitaryTo] = useState(() => todayIsoDate());
 
   // Rectificative modal state
   const [rectifyTarget, setRectifyTarget] = useState<Invoice | null>(null);
@@ -96,11 +100,13 @@ export function ArchivePage() {
     setSearchParams({ tab: next });
   };
 
-  // Map sessionId -> usages
-  const usagesBySession = useMemo(() => {
-    const map = new Map<string, number>();
+  // Group materials by sessionId
+  const usagesMap = useMemo(() => {
+    const map = new Map<string, SessionMaterialUsage[]>();
     for (const u of allUsages ?? []) {
-      map.set(u.sessionId, (map.get(u.sessionId) ?? 0) + 1);
+      const arr = map.get(u.sessionId) ?? [];
+      arr.push(u);
+      map.set(u.sessionId, arr);
     }
     return map;
   }, [allUsages]);
@@ -158,36 +164,62 @@ export function ArchivePage() {
     };
   }, [filteredInvoices]);
 
-  // Filtered Sanitary Registry
-  const filteredSanitary = useMemo(() => {
+  // Build 10. TRAZABILIDAD rows (1 row per tattoo session, grouping pigmentos & agujas)
+  const filteredTraceabilityRows = useMemo<TraceabilityRow[]>(() => {
     const q = query.trim().toLowerCase();
-    return (allUsages ?? []).filter((u) => {
-      if (sanitaryFrom && u.dateOnly < sanitaryFrom) return false;
-      if (sanitaryTo && u.dateOnly > sanitaryTo) return false;
-      if (sanitaryCat !== 'all' && u.snapshotCategory !== sanitaryCat) {
-        return false;
+    const rows: TraceabilityRow[] = [];
+
+    for (const s of sessions ?? []) {
+      if (sanitaryFrom && s.dateOnly < sanitaryFrom) continue;
+      if (sanitaryTo && s.dateOnly > sanitaryTo) continue;
+
+      const mats = usagesMap.get(s.id) ?? [];
+      const inks = mats.filter((m) => m.snapshotCategory === 'ink');
+      const needles = mats.filter((m) => m.snapshotCategory === 'needle');
+      const applicatorName =
+        s.applicatorName || settings?.legalName || 'Carmen Sánchez Valdés';
+
+      if (q) {
+        const hay = [
+          s.clientSnapshot.fullName,
+          s.clientSnapshot.documentNumber,
+          s.clientSnapshot.phone,
+          applicatorName,
+          ...mats.map(
+            (m) =>
+              `${m.snapshotBrand} ${m.snapshotModelOrColor} ${m.snapshotBatchNumber}`
+          ),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) continue;
       }
-      if (!q) return true;
-      return (
-        u.clientFullName.toLowerCase().includes(q) ||
-        u.clientDocument.toLowerCase().includes(q) ||
-        u.snapshotBatchNumber.toLowerCase().includes(q) ||
-        u.snapshotBrand.toLowerCase().includes(q) ||
-        u.snapshotModelOrColor.toLowerCase().includes(q)
-      );
-    });
-  }, [allUsages, sanitaryFrom, sanitaryTo, sanitaryCat, query]);
+
+      rows.push({
+        sessionId: s.id,
+        dateOnly: s.dateOnly,
+        clientFullName: s.clientSnapshot.fullName,
+        clientPhone: s.clientSnapshot.phone,
+        clientDocument: `${s.clientSnapshot.documentType} ${s.clientSnapshot.documentNumber}`,
+        bodyArea: s.bodyArea,
+        applicatorName,
+        applicatorSignatureDataUrl:
+          s.artistSignatureDataUrl || settings?.artistSignatureDataUrl,
+        inks,
+        needles,
+      });
+    }
+
+    return rows;
+  }, [sessions, usagesMap, sanitaryFrom, sanitaryTo, query, settings]);
 
   const handleShareSessionConsent = async (s: TattooSession) => {
-    const mats = await db.sessionMaterials
-      .where('sessionId')
-      .equals(s.id)
-      .toArray();
+    const mats = usagesMap.get(s.id) ?? [];
     const snap = settings ?? buildDefaultSettings();
     const blob = await generateConsentPdf(s, mats, snap);
     await shareOrDownloadBlob(
       blob,
-      `consentimiento-${s.dateOnly}-${s.clientSnapshot.documentNumber}.pdf`,
+      `consentimiento-boja-${s.dateOnly}-${s.clientSnapshot.documentNumber}.pdf`,
       `Consentimiento ${s.clientSnapshot.fullName}`
     );
   };
@@ -247,7 +279,8 @@ export function ArchivePage() {
         differenceAmount: Number(rectifyDiff.replace(',', '.')) || 0,
         correctedClientSnapshot: {
           ...rectifyTarget.clientSnapshot,
-          fullName: rectifyClientName.trim() || rectifyTarget.clientSnapshot.fullName,
+          fullName:
+            rectifyClientName.trim() || rectifyTarget.clientSnapshot.fullName,
           documentNumber:
             rectifyClientDoc.trim().toUpperCase() ||
             rectifyTarget.clientSnapshot.documentNumber,
@@ -257,11 +290,15 @@ export function ArchivePage() {
         },
       });
       setRectifyTarget(null);
-      setFeedback(`Factura rectificativa ${created.fullNumber} emitida correctamente.`);
+      setFeedback(
+        `Factura rectificativa ${created.fullNumber} emitida correctamente.`
+      );
       setTimeout(() => setFeedback(''), 4000);
     } catch (err) {
       window.alert(
-        err instanceof Error ? err.message : 'No se pudo emitir la rectificativa.'
+        err instanceof Error
+          ? err.message
+          : 'No se pudo emitir la rectificativa.'
       );
     }
   };
@@ -279,10 +316,10 @@ export function ArchivePage() {
     <div className="space-y-4">
       <div>
         <h2 className="text-xl font-bold text-zinc-100">
-          Archivo, Facturas y Sanidad
+          Archivo, Facturas y 10. Trazabilidad
         </h2>
         <p className="text-xs text-zinc-400">
-          Historial de clientes, paquete trimestral para gestoría y libro de inspección sanitaria.
+          Consentimientos Decreto 71/2017 BOJA, facturación trimestral y hoja oficial 10. Trazabilidad.
         </p>
       </div>
 
@@ -319,7 +356,7 @@ export function ArchivePage() {
               : 'text-zinc-400'
           }`}
         >
-          Sanidad ({allUsages?.length ?? 0})
+          Trazabilidad ({sessions?.length ?? 0})
         </button>
       </div>
 
@@ -338,14 +375,14 @@ export function ArchivePage() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder={
             tab === 'sanidad'
-              ? 'Buscar por cliente, DNI, nº de lote o marca...'
+              ? 'Buscar por usuaria, teléfono, DNI, nº de lote o marca...'
               : 'Buscar por nombre de cliente, DNI o número...'
           }
           className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/90 py-2.5 pr-4 pl-10 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
         />
       </div>
 
-      {/* TAB 1: SESIONES Y CONSENTIMIENTOS */}
+      {/* TAB 1: SESIONES Y CONSENTIMIENTOS BOJA */}
       {tab === 'sesiones' && (
         <div className="space-y-2.5">
           {filteredSessions.length === 0 ? (
@@ -357,7 +394,7 @@ export function ArchivePage() {
               const linkedInvoice = (invoices ?? []).find(
                 (i) => i.id === s.invoiceId
               );
-              const matCount = usagesBySession.get(s.id) ?? 0;
+              const matCount = (usagesMap.get(s.id) ?? []).length;
 
               return (
                 <div
@@ -380,7 +417,8 @@ export function ArchivePage() {
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-zinc-400">
-                        {formatDateEs(s.dateOnly)} · {s.bodyArea} · {matCount} lote(s) sanitarios
+                        {formatDateEs(s.dateOnly)} · {s.bodyArea} ·{' '}
+                        {s.applicatorName || 'Carmen'} · {matCount} material(es)
                       </p>
                       {s.privateNotes && (
                         <p className="mt-1 text-[11px] italic text-zinc-400">
@@ -420,7 +458,7 @@ export function ArchivePage() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-100 active:scale-95"
                     >
                       <FileSignature className="h-3.5 w-3.5 text-amber-400" />
-                      Consentimiento PDF
+                      Consentimiento BOJA
                     </button>
 
                     {linkedInvoice && (
@@ -453,7 +491,6 @@ export function ArchivePage() {
       {/* TAB 2: FACTURAS Y GESTORÍA */}
       {tab === 'facturas' && (
         <div className="space-y-3.5">
-          {/* Gestoría Trimester Export Card */}
           <div className="space-y-3 rounded-3xl border border-amber-500/30 bg-zinc-900/90 p-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-sm font-bold text-amber-300">
@@ -522,7 +559,6 @@ export function ArchivePage() {
             </button>
           </div>
 
-          {/* Invoice List */}
           {filteredInvoices.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-900/40 p-8 text-center text-xs text-zinc-500">
               No hay facturas emitidas en este periodo.
@@ -609,13 +645,18 @@ export function ArchivePage() {
         </div>
       )}
 
-      {/* TAB 3: LIBRO OFICIAL DE SANIDAD */}
+      {/* TAB 3: 10. TRAZABILIDAD (OFICIAL SANIDAD) */}
       {tab === 'sanidad' && (
         <div className="space-y-3.5">
           <div className="space-y-3 rounded-3xl border border-emerald-500/30 bg-zinc-900/90 p-4">
-            <h3 className="text-sm font-bold text-emerald-300">
-              Inspección de Sanidad — Libro de Trazabilidad
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-emerald-300">
+                10. TRAZABILIDAD — Documento de trazabilidad
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Genera la tabla oficial con las 6 columnas de Sanidad (Fecha, Usuaria + Teléfono, Actividad Tatuaje, Aplicador con firma, Pigmentos y Agujas).
+              </p>
+            </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -642,35 +683,12 @@ export function ArchivePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'Todo' },
-                  { id: 'needle', label: 'Solo Agujas' },
-                  { id: 'ink', label: 'Solo Tintas' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSanitaryCat(opt.id)}
-                  className={`rounded-xl border py-1.5 text-xs font-semibold ${
-                    sanitaryCat === opt.id
-                      ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
-                      : 'border-zinc-800 bg-zinc-950 text-zinc-400'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() =>
                   void exportSanitaryRegistryPdf(
-                    [...filteredSanitary].reverse(),
+                    [...filteredTraceabilityRows].reverse(),
                     settings ?? buildDefaultSettings(),
                     sanitaryFrom,
                     sanitaryTo
@@ -679,14 +697,14 @@ export function ArchivePage() {
                 className="flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 py-3 text-xs font-bold text-zinc-950 active:scale-95"
               >
                 <Download className="h-4 w-4" />
-                Libro Oficial PDF
+                Descargar 10. Trazabilidad PDF
               </button>
 
               <button
                 type="button"
                 onClick={() =>
                   void exportSanitaryRegistryCsv(
-                    [...filteredSanitary].reverse(),
+                    [...filteredTraceabilityRows].reverse(),
                     sanitaryFrom,
                     sanitaryTo
                   )
@@ -699,35 +717,75 @@ export function ArchivePage() {
             </div>
           </div>
 
-          {filteredSanitary.length === 0 ? (
+          {filteredTraceabilityRows.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-900/40 p-8 text-center text-xs text-zinc-500">
-              No hay registros sanitarios de agujas o tintas en esas fechas.
+              No hay sesiones registradas en esas fechas.
             </div>
           ) : (
-            <div className="space-y-2">
-              {filteredSanitary.map((u) => (
+            <div className="space-y-2.5">
+              {filteredTraceabilityRows.map((row) => (
                 <div
-                  key={u.id}
-                  className="rounded-2xl border border-zinc-800 bg-zinc-900/75 p-3 text-xs"
+                  key={row.sessionId}
+                  className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-3.5 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-zinc-100">
-                      [{u.snapshotCategory === 'needle' ? 'AGUJA' : 'TINTA'}]{' '}
-                      {u.snapshotBrand} · {u.snapshotModelOrColor}
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold text-amber-300">
-                      Lote: {u.snapshotBatchNumber}
-                    </span>
+                  <div className="flex items-start justify-between gap-2 border-b border-zinc-800/80 pb-2">
+                    <div>
+                      <span className="font-bold text-zinc-100">
+                        {row.clientFullName}
+                      </span>
+                      <p className="text-[11px] text-zinc-400">
+                        {row.clientPhone ? `Tel: ${row.clientPhone} · ` : ''}
+                        {row.clientDocument}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-mono text-xs font-bold text-amber-300">
+                        {formatDateEs(row.dateOnly)}
+                      </span>
+                      <p className="text-[11px] text-zinc-400">
+                        Aplicadora: {row.applicatorName}
+                      </p>
+                    </div>
                   </div>
-                  <p className="mt-1 text-zinc-400">
-                    {formatDateEs(u.dateOnly)} · Cliente: {u.clientFullName} ({u.clientDocument}) · Zona: {u.bodyArea || '-'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-zinc-500">
-                    Caducidad: {formatDateEs(u.snapshotExpiresAt)}
-                    {u.snapshotSanitaryRegCode
-                      ? ` · Reg: ${u.snapshotSanitaryRegCode}`
-                      : ''}
-                  </p>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="rounded-xl bg-zinc-950/70 p-2.5">
+                      <p className="text-[10px] font-bold uppercase text-sky-400">
+                        Pigmentos (Marca, Lote y Color)
+                      </p>
+                      {row.inks.length === 0 ? (
+                        <p className="mt-0.5 text-[11px] text-zinc-500">—</p>
+                      ) : (
+                        row.inks.map((i) => (
+                          <p key={i.id} className="mt-0.5 text-[11px] text-zinc-200">
+                            <strong>{i.snapshotBrand}</strong> · {i.snapshotModelOrColor}{' '}
+                            <span className="font-mono text-amber-300">
+                              Lot {i.snapshotBatchNumber}
+                            </span>
+                          </p>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="rounded-xl bg-zinc-950/70 p-2.5">
+                      <p className="text-[10px] font-bold uppercase text-amber-400">
+                        Agujas (Denominación y Lote)
+                      </p>
+                      {row.needles.length === 0 ? (
+                        <p className="mt-0.5 text-[11px] text-zinc-500">—</p>
+                      ) : (
+                        row.needles.map((n) => (
+                          <p key={n.id} className="mt-0.5 text-[11px] text-zinc-200">
+                            <strong>{n.snapshotBrand}</strong> {n.snapshotModelOrColor} ·{' '}
+                            {formatDateEs(n.snapshotExpiresAt)}{' '}
+                            <span className="font-mono text-amber-300">
+                              Lot {n.snapshotBatchNumber}
+                            </span>
+                          </p>
+                        ))
+                      )}
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>

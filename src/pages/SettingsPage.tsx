@@ -8,14 +8,16 @@ import {
   FolderInput,
   ImagePlus,
   Lock,
+  Plus,
   Receipt,
   RotateCcw,
   Save,
   Store,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { db, ensureStudioSettings } from '../db/database';
-import type { StudioSettings } from '../types/models';
+import type { ApplicatorProfile, StudioSettings } from '../types/models';
 import {
   createAndShareFullBackup,
   resizeImageFileToDataUrl,
@@ -24,6 +26,7 @@ import {
 import { sha256Hex } from '../lib/crypto';
 import {
   DEFAULT_AFTERCARE_TEMPLATE,
+  DEFAULT_APPLICATORS,
   DEFAULT_CONSENT_TEMPLATE,
 } from '../lib/templates';
 import { SignaturePad } from '../components/SignaturePad';
@@ -42,13 +45,54 @@ export function SettingsPage() {
   }, []);
 
   if (!form) {
-    return <div className="py-12 text-center text-sm text-zinc-400">Cargando ajustes...</div>;
+    return (
+      <div className="py-12 text-center text-sm text-zinc-400">
+        Cargando ajustes...
+      </div>
+    );
   }
 
   const showToast = (msg: string) => {
     setSavedBanner(msg);
     setErrorBanner('');
     setTimeout(() => setSavedBanner(''), 3500);
+  };
+
+  const updateApplicator = (
+    idx: number,
+    patch: Partial<ApplicatorProfile>
+  ) => {
+    const list = [...(form.applicators || DEFAULT_APPLICATORS)];
+    list[idx] = { ...list[idx], ...patch };
+    setForm({ ...form, applicators: list });
+  };
+
+  const addApplicator = () => {
+    const list = [...(form.applicators || [])];
+    list.push({
+      id: crypto.randomUUID(),
+      fullName: '',
+      sanitaryAuthNumber: '',
+      address: 'C/ Trebujena 14b',
+      phone: '',
+    });
+    setForm({ ...form, applicators: list });
+  };
+
+  const removeApplicator = (idx: number) => {
+    const list = [...(form.applicators || [])];
+    if (list.length <= 1) return;
+    const removed = list[idx];
+    list.splice(idx, 1);
+    const nextDefault =
+      form.defaultApplicatorId === removed.id
+        ? list[0].id
+        : form.defaultApplicatorId;
+    setForm({
+      ...form,
+      applicators: list,
+      defaultApplicatorId: nextDefault,
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -79,7 +123,7 @@ export function SettingsPage() {
       await db.settings.put(nextSettings);
       setForm(nextSettings);
       setNewPin('');
-      showToast('Ajustes del estudio guardados en el dispositivo.');
+      showToast('Ajustes del establecimiento guardados.');
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : 'No se pudieron guardar los ajustes.'
@@ -152,7 +196,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-xl font-bold text-zinc-100">Ajustes del Estudio</h2>
           <p className="text-xs text-zinc-400">
-            Todo se guarda localmente en este dispositivo. Configura tus datos fiscales y copias en iCloud.
+            Configuración oficial Decreto 71/2017 BOJA, datos fiscales y copias en iCloud.
           </p>
         </div>
         <Link
@@ -228,11 +272,11 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Fiscal & Studio Details */}
+      {/* Establishment & Fiscal Details */}
       <section className="space-y-3.5 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-4">
         <h3 className="flex items-center gap-2 text-sm font-bold text-zinc-100">
           <Store className="h-4 w-4 text-amber-400" />
-          Datos Fiscales y del Estudio
+          Datos del Establecimiento y Facturación
         </h3>
 
         <div className="flex items-center gap-3">
@@ -254,7 +298,7 @@ export function SettingsPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200"
             >
               <ImagePlus className="h-3.5 w-3.5" />
-              Subir logo para PDFs
+              Subir logo para Facturas
             </button>
             {form.logoDataUrl && (
               <button
@@ -279,33 +323,31 @@ export function SettingsPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Nombre comercial / Estudio
+              Nombre del establecimiento (BOJA)
             </label>
             <input
               type="text"
               value={form.studioName}
               onChange={(e) => setForm({ ...form, studioName: e.target.value })}
-              placeholder="Ej. Valkiria Tattoo Studio"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Nombre fiscal completo (Autónoma) *
+              Nombre fiscal titular (para Factura) *
             </label>
             <input
               type="text"
               value={form.legalName}
               onChange={(e) => setForm({ ...form, legalName: e.target.value })}
-              placeholder="Nombre y apellidos completos"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              NIF / DNI fiscal *
+              NIF / DNI fiscal (para Factura) *
             </label>
             <input
               type="text"
@@ -314,28 +356,25 @@ export function SettingsPage() {
                 setForm({ ...form, taxId: e.target.value.toUpperCase() })
               }
               placeholder="12345678Z"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 uppercase text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 uppercase text-zinc-100"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Nº Registro Higiénico-Sanitario (opcional)
+              Teléfono del establecimiento
             </label>
             <input
-              type="text"
-              value={form.sanitaryLicense}
-              onChange={(e) =>
-                setForm({ ...form, sanitaryLicense: e.target.value })
-              }
-              placeholder="Ej. Reg. Sanitario autonómico"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              type="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
 
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Dirección fiscal completa *
+              Dirección del establecimiento / fiscal *
             </label>
             <input
               type="text"
@@ -343,50 +382,141 @@ export function SettingsPage() {
               onChange={(e) =>
                 setForm({ ...form, fiscalAddress: e.target.value })
               }
-              placeholder="Calle, número, código postal, localidad y provincia"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
 
-          <div>
+          <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Teléfono de contacto
-            </label>
-            <input
-              type="tel"
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              placeholder="600 000 000"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-400">
-              Email profesional
+              Correo electrónico del establecimiento
             </label>
             <input
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="estudio@ejemplo.com"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
         </div>
 
         <div className="pt-2">
           <SignaturePad
-            label="Tu firma profesional (Tatuadora)"
-            sublabel="Se incrustará automáticamente como firma de la profesional aplicadora en los consentimientos"
+            label="Tu firma profesional (Aplicadora)"
+            sublabel="Sale firmada automáticamente en el Consentimiento BOJA y en el Documento 10. Trazabilidad"
             value={form.artistSignatureDataUrl}
             onChange={(dataUrl) =>
               setForm((prev) =>
-                prev ? { ...prev, artistSignatureDataUrl: dataUrl || undefined } : prev
+                prev
+                  ? { ...prev, artistSignatureDataUrl: dataUrl || undefined }
+                  : prev
               )
             }
             height={145}
           />
+        </div>
+      </section>
+
+      {/* Applicators of the Technique (BOJA Box 2) */}
+      <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-zinc-100">
+              <Users className="h-4 w-4 text-amber-400" />
+              Aplicadores de la Técnica (Documento BOJA)
+            </h3>
+            <p className="text-[11px] text-zinc-400">
+              Salen en las casillas superiores del consentimiento oficial (marca quién es la aplicadora principal en este móvil).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={addApplicator}
+            className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-semibold text-amber-300"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Añadir
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {(form.applicators || DEFAULT_APPLICATORS).map((app, idx) => {
+            const isDefault = form.defaultApplicatorId === app.id;
+            return (
+              <div
+                key={app.id}
+                className={`space-y-2.5 rounded-2xl border p-3 ${
+                  isDefault
+                    ? 'border-amber-500/45 bg-amber-500/10'
+                    : 'border-zinc-800 bg-zinc-950/70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-100">
+                    <input
+                      type="radio"
+                      name="defaultApplicator"
+                      checked={isDefault}
+                      onChange={() =>
+                        setForm({ ...form, defaultApplicatorId: app.id })
+                      }
+                      className="h-4 w-4 accent-amber-500"
+                    />
+                    Aplicadora por defecto en este iPhone
+                  </label>
+                  {(form.applicators?.length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeApplicator(idx)}
+                      className="text-xs text-rose-400"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    placeholder="Nombre y apellidos aplicador/a"
+                    value={app.fullName}
+                    onChange={(e) =>
+                      updateApplicator(idx, { fullName: e.target.value })
+                    }
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Nº autorización sanitaria (ej. 4100101822)"
+                    value={app.sanitaryAuthNumber}
+                    onChange={(e) =>
+                      updateApplicator(idx, {
+                        sanitaryAuthNumber: e.target.value,
+                      })
+                    }
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Dirección (ej. C/ Trebujena 14b)"
+                    value={app.address}
+                    onChange={(e) =>
+                      updateApplicator(idx, { address: e.target.value })
+                    }
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Teléfono aplicador/a"
+                    value={app.phone}
+                    onChange={(e) =>
+                      updateApplicator(idx, { phone: e.target.value })
+                    }
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -408,7 +538,7 @@ export function SettingsPage() {
               onChange={(e) =>
                 setForm({ ...form, invoiceSeries: e.target.value.toUpperCase() })
               }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 uppercase text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 uppercase text-zinc-100"
             />
           </div>
 
@@ -426,7 +556,7 @@ export function SettingsPage() {
                   nextInvoiceNumber: Math.max(1, Number(e.target.value) || 1),
                 })
               }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
 
@@ -442,7 +572,7 @@ export function SettingsPage() {
               onChange={(e) =>
                 setForm({ ...form, defaultVatRate: Number(e.target.value) || 0 })
               }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
 
@@ -458,7 +588,7 @@ export function SettingsPage() {
               onChange={(e) =>
                 setForm({ ...form, irpfRate: Number(e.target.value) || 0 })
               }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
             />
           </div>
         </div>
@@ -500,9 +630,6 @@ export function SettingsPage() {
             {form.pinHash ? 'PIN Activo' : 'Sin PIN'}
           </span>
         </div>
-        <p className="text-xs text-zinc-400">
-          Cuando le dejes el móvil al cliente para leer y firmar el consentimiento, necesitarás este PIN de 4 números para salir de la pantalla de firma.
-        </p>
         <div className="flex items-center gap-2">
           <input
             type="password"
@@ -511,7 +638,7 @@ export function SettingsPage() {
             value={newPin}
             onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
             placeholder={form.pinHash ? 'Nuevo PIN (4 dígitos)' : 'Ej. 2580'}
-            className="w-48 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+            className="w-48 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100"
           />
           {form.pinHash && (
             <button
@@ -530,7 +657,7 @@ export function SettingsPage() {
         <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-bold text-zinc-100">
             <FileText className="h-4 w-4 text-amber-400" />
-            Plantilla de Consentimiento y Cuidados
+            Texto de Lectura en Pantalla y Hoja de Cuidados
           </h3>
           <button
             type="button"
@@ -544,21 +671,21 @@ export function SettingsPage() {
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-300"
           >
             <RotateCcw className="h-3 w-3" />
-            Restaurar texto base
+            Restaurar texto BOJA
           </button>
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-medium text-zinc-400">
-            Cláusulas del Consentimiento Informado
+            Texto mostrado al cliente antes de firmar
           </label>
           <textarea
-            rows={7}
+            rows={6}
             value={form.consentTemplate}
             onChange={(e) =>
               setForm({ ...form, consentTemplate: e.target.value })
             }
-            className="w-full rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-relaxed text-zinc-200 focus:border-amber-500 focus:outline-none"
+            className="w-full rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-relaxed text-zinc-200"
           />
         </div>
 
@@ -567,12 +694,12 @@ export function SettingsPage() {
             Hoja de Cuidados del Tatuaje (Aftercare PDF)
           </label>
           <textarea
-            rows={6}
+            rows={5}
             value={form.aftercareTemplate}
             onChange={(e) =>
               setForm({ ...form, aftercareTemplate: e.target.value })
             }
-            className="w-full rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-relaxed text-zinc-200 focus:border-amber-500 focus:outline-none"
+            className="w-full rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-xs leading-relaxed text-zinc-200"
           />
         </div>
       </section>

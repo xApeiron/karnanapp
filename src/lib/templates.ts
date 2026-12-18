@@ -1,24 +1,46 @@
-import type { HealthQuestionnaire } from '../types/models';
+import type { ApplicatorProfile, HealthQuestionnaire } from '../types/models';
 
-export const DEFAULT_CONSENT_TEMPLATE = `1. NATURALEZA DEL PROCEDIMIENTO: Declaro haber sido informado/a de forma clara y comprensible sobre la técnica del tatuaje, consistente en la introducción de pigmentos colorantes en la dermis mediante punción con agujas estériles de un solo uso y tintas homologadas conforme a la normativa vigente (Reglamento REACH UE).
+export const DEFAULT_APPLICATORS: ApplicatorProfile[] = [
+  {
+    id: 'carmen',
+    fullName: 'Carmen Sánchez Valdés',
+    sanitaryAuthNumber: '4100101822',
+    address: 'C/ Trebujena 14b',
+    phone: '622913735',
+  },
+  {
+    id: 'raquel',
+    fullName: 'Raquel Castro Reyes',
+    sanitaryAuthNumber: '412020B96',
+    address: 'C/ Trebujena 14b',
+    phone: '622913735',
+  },
+];
 
-2. CARÁCTER PERMANENTE Y VARIACIONES: Comprendo que un tatuaje es una modificación corporal de carácter irreversible y permanente, cuya eliminación total o parcial requiere procedimientos médicos complejos (como láser) sin garantía absoluta de restaurar el aspecto original de la piel. Asimismo, acepto que durante la cicatrización y el envejecimiento natural de la piel pueden producirse ligeras variaciones de tono o definición.
+export const DEFAULT_CONSENT_TEMPLATE = `DECRETO 71/2017, 13 DE JUNIO DEL BOJA
+Documento de Consentimiento Expreso para someterse a Técnicas de Decoración Corporal - Tattoo
 
-3. RIESGOS Y POSIBLES COMPLICACIONES: Aun empleando material 100% estéril, desechable y cumpliendo estrictamente los protocolos higiénico-sanitarios, entiendo que existen riesgos inherentes a cualquier erosión cutánea: inflamación temporal, enrojecimiento, escozor, reacciones alérgicas imprevistas a pigmentos o productos de cura, infecciones bacterianas (especialmente si no se siguen las pautas de higiene posteriores) o alteraciones de la cicatrización (queloides o cicatrices hipertróficas).
+DENOMINACIÓN GENÉRICA DE LA TÉCNICA CORRESPONDIENTE QUE SE VA A APLICAR:
+Este documento es suscrito para que la persona usuaria, o quien represente a la misma, preste su consentimiento para ser sometida a la siguiente técnica de decoración corporal: Tattoo.
+• Técnica: Tattoo
+• Tintas: Pigmentos autorizados por la Agencia Española de Medicamentos y Productos Sanitarios.
 
-4. VERACIDAD DE LOS DATOS DE SALUD: Declaro bajo mi responsabilidad que los datos personales y respuestas del cuestionario sanitario facilitados en este documento son ciertos y completos, no habiendo ocultado ninguna patología, alergia, tratamiento farmacológico (como anticoagulantes o retinoides), embarazo ni consumo reciente de alcohol o estupefacientes.
+DECLARACIÓN Y CONSENTIMIENTO EXPRESO:
+Manifiesto que he sido informado/a sobre la técnica de decoración corporal denominada Tattoo (sus características permanentes, riesgos posibles de inflamación, alergia o infección y cuidados posteriores de cicatrización), estando conforme con la aplicación de la técnica a realizar.
+Manifiesto que los datos de mi historial médico indicados son ciertos, que he comprendido la información recibida y que he aclarado mis dudas. Por ello, he tomado libremente la decisión de AUTORIZAR LA APLICACIÓN DE LA CITADA TÉCNICA.
 
-5. CUIDADOS POSTERIORES: Me comprometo a seguir fielmente las instrucciones de higiene y curación entregadas por la profesional tras la sesión, eximiendo al estudio de complicaciones derivadas de una manipulación o cuidado inadecuado de la herida, exposición solar prematura o inmersión en piscinas/mar durante el periodo de cicatrización. In caso de observar signos anómalos de infección o reacción alérgica, acudiré a un profesional sanitario.
+PROTECCIÓN DE DATOS:
+En cumplimiento de la normativa vigente de Protección de Datos de Carácter Personal (RGPD UE 2016/679 y Ley Orgánica 3/2018 / LO 15/1999), se le informa que los datos personales obtenidos mediante la cumplimentación de este documento serán incorporados al fichero correspondiente con la finalidad exclusiva de la custodia del consentimiento expreso sanitario y obligaciones legales de trazabilidad y facturación. Puede ejercitar sus derechos de acceso, rectificación, supresión, limitación y oposición dirigiendo un escrito al responsable del tratamiento en la dirección del establecimiento (Karnana Tattoo, C/ Trebujena 14b, 11550 Chipiona, Cádiz).`;
 
-6. PROTECCIÓN DE DATOS (RGPD): Los datos personales y sanitarios recogidos en este documento serán tratados de forma estrictamente confidencial con la única finalidad de cumplir las obligaciones legales higiénico-sanitarias, fiscales y de trazabilidad de materiales exigidas por la normativa aplicable, pudiendo ejercer mis derechos de acceso, rectificación o limitación ante la titular del estudio.`;
+export const DEFAULT_BOJA_DATA_PROTECTION_FOOTER = `En cumplimiento de lo dispuesto por la normativa vigente de Protección de Datos de Carácter Personal (RGPD y Ley Orgánica de Protección de Datos), se le informa que los datos personales obtenidos mediante la cumplimentación de este documento van a ser incorporados, para su tratamiento, al correspondiente fichero de datos de carácter personal. Asimismo, se le informa que la recogida y tratamiento de dichos datos tiene como finalidad la custodia del consentimiento expreso necesario para realizar la técnica solicitada. Puede ejercitar los derechos de acceso, rectificación, cancelación/supresión y oposición dirigiendo un escrito al responsable del tratamiento, a la dirección indicada en el apartado 1 de este Anexo.`;
 
-export const DEFAULT_AFTERCARE_TEMPLATE = `GUÍA DE CUIDADOS DE TU NUEVO TATUAJE
+export const DEFAULT_AFTERCARE_TEMPLATE = `GUÍA DE CUIDADOS DE TU NUEVO TATUAJE — KARNANA TATTOO
 
 Los primeros 15 días son clave para que tu tatuaje cure sano, nítido y sin infecciones. Sigue estos pasos:
 
 1. RETIRADA DEL FILM INICIAL:
 • Si llevas film transparente clásico: retíralo a las 2 - 3 horas con las manos recién lavadas.
-• Si llevas film dérmico adhesivo ("Second Skin"): mantenlo entre 24 y 72 horas según te haya indicado tu tatuadora, y retíralo suavemente bajo agua tibia en la ducha tirando en paralelo a la piel.
+• Si llevas film dérmico adhesivo ("Second Skin"): mantenlo entre 24 y 72 horas según te hayamos indicado en el estudio, y retíralo suavemente bajo agua tibia en la ducha.
 
 2. HIGIENE DIARIA (2 - 3 veces al día durante 12 - 15 días):
 • Lávate siempre bien las manos antes de tocar el tatuaje.
@@ -27,27 +49,29 @@ Los primeros 15 días son clave para que tu tatuaje cure sano, nítido y sin inf
 
 3. HIDRATACIÓN Y CURA:
 • Deja que la piel respire 10 minutos tras secarla.
-• Aplica una capa MUY FINA de crema específica regeneradora para tatuajes (sin ahogar la piel; menos es más).
+• Aplica una capa MUY FINA de crema específica regeneradora para tatuajes (sin ahogar la piel).
 
 4. LO QUE DEBES EVITAR DURANTE 15 - 20 DÍAS:
-• NO arranques costras ni pellejitos ni te rasques (da golpecitos suaves o hidrata un poco si pica).
+• NO arranques costras ni pellejitos ni te rasques.
 • NO sumerjas el tatuaje en piscinas, playa, bañeras, jacuzzis ni saunas (solo duchas rápidas).
 • NO expongas el tatuaje al sol directo ni rayos UVA. Una vez curado, usa siempre protector solar SPF 50+.
-• Evita ropa ajustada que roce la zona o ejercicio intenso con sudoración excesiva las primeras 48 - 72 horas.
 
-Ante cualquier duda sobre la curación o si necesitas revisión pasado un mes, escríbeme directamente.`;
+Ante cualquier duda sobre la curación, contáctanos: Karnana Tattoo (642 075 144 · karnanatattoo@gmail.com).`;
 
 export const EMPTY_HEALTH_QUESTIONNAIRE: HealthQuestionnaire = {
+  highBloodPressure: false,
+  highBloodPressureDetail: '',
+  heartProblems: false,
+  heartProblemsDetail: '',
+  epilepsy: false,
+  epilepsyDetail: '',
   allergies: false,
   allergiesDetail: '',
+  vhs: false,
+  vhsDetail: '',
+  hepatitis: false,
+  hepatitisDetail: '',
   skinConditions: false,
   skinConditionsDetail: '',
-  medicationsOrAnticoagulants: false,
-  medicationsDetail: '',
-  chronicOrInfectiousConditions: false,
-  conditionsDetail: '',
-  pregnantOrNursing: false,
-  alcoholOrDrugsLast24h: false,
-  hasEatenRecently: true,
   additionalNotes: '',
 };
